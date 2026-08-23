@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import RoomPlan
 import KuehllastCore
 
 /// Welcher Scan-Ablauf soll im Vollbild laufen?
@@ -22,6 +23,12 @@ struct RoomListView: View {
     @State private var newProjectName = ""
     @State private var editingProject: Project?
     @State private var showDeleteProjectConfirm = false
+    /// Räume, deren Löschung per Wisch angefordert wurde – erst nach
+    /// Rückfrage wird wirklich gelöscht (Scan + Fotos + 3D-Modell hängen dran).
+    @State private var pendingDeleteRoomIDs: [UUID] = []
+    @State private var showDeleteRoomsConfirm = false
+    /// Wiedergefundener Entwurf eines unterbrochenen Mehrraum-Scans.
+    @State private var scanDraft: ScanDraftStore.Draft?
 
     private var accent: Color { Color(red: 0.33, green: 0.29, blue: 0.72) }
 
@@ -114,7 +121,72 @@ struct RoomListView: View {
                 }
                 Button("Abbrechen", role: .cancel) {}
             }
+            .confirmationDialog(deleteRoomsTitle,
+                                isPresented: $showDeleteRoomsConfirm,
+                                titleVisibility: .visible) {
+                Button("Endgültig löschen", role: .destructive) {
+                    store.deleteRooms(ids: pendingDeleteRoomIDs)
+                    pendingDeleteRoomIDs = []
+                }
+                Button("Abbrechen", role: .cancel) { pendingDeleteRoomIDs = [] }
+            } message: {
+                Text("Scan-Daten, Fotos und 3D-Modell werden mit entfernt.")
+            }
+            // Rettungsanker: liegt ein Entwurf eines unterbrochenen
+            // Mehrraum-Scans auf Platte (Anruf, App-Abschuss), wird er hier
+            // zur Übernahme angeboten statt still zu verfallen.
+            .alert(draftAlertTitle,
+                   isPresented: Binding(
+                       get: { scanDraft != nil },
+                       set: { if !$0 { scanDraft = nil } }
+                   ),
+                   presenting: scanDraft) { draft in
+                Button("Übernehmen") { adoptDraft(draft) }
+                Button("Verwerfen", role: .destructive) {
+                    ScanDraftStore.clear(sessionURL: draft.sessionURL)
+                }
+            } message: { _ in
+                Text("Die Räume eines abgebrochenen Mehrraum-Scans liegen als "
+                     + "Entwurf vor. Übernehmen erkennt Trennwände und legt die "
+                     + "Räume im aktuellen Projekt an. Fenster stehen dabei auf "
+                     + "Süd und müssen im Editor geprüft werden.")
+            }
+            .onAppear {
+                if scanDraft == nil {
+                    scanDraft = ScanDraftStore.loadDraft()
+                }
+            }
         }
+    }
+
+    // MARK: - Entwurfs-Wiederherstellung & Lösch-Rückfrage
+
+    private var draftAlertTitle: String {
+        let count = scanDraft?.rooms.count ?? 0
+        return count == 1
+            ? "Unterbrochene Scan-Sitzung gefunden (1 Raum)"
+            : "Unterbrochene Scan-Sitzung gefunden (\(count) Räume)"
+    }
+
+    /// Übernimmt einen wiedergefundenen Entwurf über DIESELBE Pipeline wie der
+    /// reguläre Mehrraum-Abschluss (Trennwand-Erkennung, Normalisierung,
+    /// Fotos, USDZ). Ohne Kompass-Versatz – die AR-Sitzung ist tot.
+    private func adoptDraft(_ draft: ScanDraftStore.Draft) {
+        ScanDraftStore.persist(captured: draft.rooms,
+                               photosPerRoom: draft.photosPerRoom,
+                               headingOffsetDegrees: nil,
+                               store: store)
+        ScanDraftStore.clear(sessionURL: draft.sessionURL)
+    }
+
+    private var deleteRoomsTitle: String {
+        if pendingDeleteRoomIDs.count == 1,
+           let room = store.rooms.first(where: { $0.id == pendingDeleteRoomIDs.first }) {
+            return "Raum „\(room.name)“ löschen?"
+        }
+        return pendingDeleteRoomIDs.count > 1
+            ? "\(pendingDeleteRoomIDs.count) Räume löschen?"
+            : "Raum löschen?"
     }
 
     /// Projekt-Umschalter: Kunde/Objekt wählen, anlegen, bearbeiten, löschen.
@@ -163,8 +235,10 @@ struct RoomListView: View {
                 }
             }
             .onDelete { offsets in
-                let ids = offsets.map { store.currentRooms[$0].id }
-                store.deleteRooms(ids: ids)
+                // Nicht sofort löschen: ein versehentlicher Wisch würde einen
+                // gescannten Raum unwiederbringlich vernichten. Erst rückfragen.
+                pendingDeleteRoomIDs = offsets.map { store.currentRooms[$0].id }
+                showDeleteRoomsConfirm = true
             }
         }
         .navigationDestination(for: UUID.self) { id in

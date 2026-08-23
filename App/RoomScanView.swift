@@ -88,6 +88,10 @@ struct RoomScanView: View {
             .padding(.bottom, 48)
         }
         .onAppear {
+            // Display wach halten: Auto-Sperre mitten im Scan würde die
+            // AR-Sitzung unterbrechen. Gegenstück in onDisappear – das läuft
+            // bei JEDEM Ausstieg (Abbrechen, Fertig, Fehler-Alert).
+            UIApplication.shared.isIdleTimerDisabled = true
             model.onFinished = { captured in
                 // Eindeutiger Name, damit Mehrfach-Scans unterscheidbar bleiben.
                 let base = "Gescannter Raum"
@@ -118,6 +122,8 @@ struct RoomScanView: View {
         } message: {
             Text(model.errorText ?? "")
         }
+        // Display-Sperre wieder zulassen – idempotent, kein Pfad lässt sie an.
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .statusBarHidden()
     }
 }

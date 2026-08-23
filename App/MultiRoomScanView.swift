@@ -77,6 +77,9 @@ final class MultiRoomScanModel: ObservableObject {
     private(set) var photosPerRoom: [[Data]] = []
     /// Fotos des Raums, der gerade gescannt wird.
     private var currentPhotos: [Data] = []
+    /// Entwurfsordner dieser Sitzung – wird erst beim ersten fertigen Raum
+    /// angelegt (sonst hinterließe jedes sofortige Abbrechen leere Ordner).
+    private var draftSessionURL: URL?
 
     /// Läuft gerade eine Capture-Session? Verhindert `stop` ohne `run`
     /// (und umgekehrt) – RoomPlan reagiert auf so etwas unwirsch.
@@ -146,6 +149,14 @@ final class MultiRoomScanModel: ObservableObject {
         guard !isTornDown, !isCancelling else { return }
         capturedRooms.append(room)
         photosPerRoom.append(currentPhotos)
+        // Entwurfssicherung: jeder fertige Raum sofort auf Platte. Reißt die
+        // Sitzung ab (Anruf, App-Abschuss), bietet die Raumliste die bereits
+        // erfassten Räume beim nächsten Start zur Übernahme an.
+        if draftSessionURL == nil { draftSessionURL = ScanDraftStore.newSessionURL() }
+        if let draftURL = draftSessionURL {
+            ScanDraftStore.saveRoom(room, photos: currentPhotos,
+                                    index: capturedRooms.count, in: draftURL)
+        }
         currentPhotos.removeAll()
         photoCount = 0
         finishedRoomCount = capturedRooms.count
@@ -182,6 +193,16 @@ final class MultiRoomScanModel: ObservableObject {
         phase = .finished
     }
 
+    /// Löscht den Sitzungs-Entwurf – NUR nach erfolgreichem Speichern oder
+    /// bestätigtem Abbruch aufrufen. Bewusst nicht Teil von `teardown()`:
+    /// stirbt die App mitten im Speichern, muss der Entwurf liegen bleiben.
+    func clearDraft() {
+        if let url = draftSessionURL {
+            ScanDraftStore.clear(sessionURL: url)
+            draftSessionURL = nil
+        }
+    }
+
     /// Gibt Kamera und LiDAR frei. Mehrfach aufrufbar (idempotent), damit
     /// Abbrechen, Abschließen und `onDisappear` sich nicht in die Quere kommen.
     func teardown() {
@@ -205,6 +226,8 @@ struct MultiRoomScanView: View {
     @EnvironmentObject var store: RoomStore
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = MultiRoomScanModel()
+    /// Rückfrage vor dem Abbruch, sobald schon etwas erfasst wurde.
+    @State private var showCancelConfirm = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -227,9 +250,29 @@ struct MultiRoomScanView: View {
                 resultOverlay
             }
         }
+        // Display wach halten: Auto-Sperre mitten im Haus würde die AR-Sitzung
+        // unterbrechen und die gemeinsame Ortung der Räume gefährden.
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         // Sicherheitsnetz: wird die Ansicht auf anderem Weg geschlossen,
-        // muss die Kamera trotzdem freigegeben werden.
-        .onDisappear { model.teardown() }
+        // muss die Kamera trotzdem freigegeben werden. Die Display-Sperre
+        // wieder zulassen – onDisappear läuft bei JEDEM Ausstieg (Abbrechen,
+        // Fertig, Fehler), idempotent, kein Pfad lässt sie an.
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            model.teardown()
+        }
+        // Ein Fehltipp auf „Abbrechen" (kleiner Knopf, eine Hand, Handschuh)
+        // darf keine halbe Stunde Scan-Arbeit wegwerfen – deshalb Rückfrage,
+        // sobald mindestens ein Raum erfasst ist oder gerade gescannt wird.
+        .confirmationDialog(cancelConfirmTitle,
+                            isPresented: $showCancelConfirm,
+                            titleVisibility: .visible) {
+            Button("Verwerfen", role: .destructive) {
+                model.clearDraft()
+                cancel()
+            }
+            Button("Weiter scannen", role: .cancel) {}
+        }
         .statusBarHidden()
     }
 
@@ -285,7 +328,7 @@ struct MultiRoomScanView: View {
         switch model.phase {
         case .scanning:
             HStack(spacing: 16) {
-                Button("Abbrechen", role: .cancel) { cancel() }
+                Button("Abbrechen", role: .cancel) { requestCancel() }
                     .buttonStyle(.bordered)
 
                 // Foto zur Dokumentation, ohne den Scan zu unterbrechen –
@@ -306,7 +349,7 @@ struct MultiRoomScanView: View {
         case .processing:
             HStack(spacing: 16) {
                 ProgressView()
-                Button("Abbrechen", role: .cancel) { cancel() }
+                Button("Abbrechen", role: .cancel) { requestCancel() }
                     .buttonStyle(.bordered)
             }
 
@@ -325,7 +368,7 @@ struct MultiRoomScanView: View {
                         .buttonStyle(.bordered)
                         .disabled(model.finishedRoomCount == 0)
                 }
-                Button("Abbrechen", role: .cancel) { cancel() }
+                Button("Abbrechen", role: .cancel) { requestCancel() }
                     .buttonStyle(.bordered)
                     .font(.footnote)
             }
@@ -365,6 +408,27 @@ struct MultiRoomScanView: View {
 
     // MARK: Aktionen
 
+    /// Abbruch-Anfrage: mit erfasstem Material erst rückfragen. Ohne Material
+    /// (nichts gescannt, keine Wand erkannt) direkt schließen – eine leere
+    /// Rückfrage würde nur nerven.
+    private func requestCancel() {
+        if model.finishedRoomCount > 0 || model.canFinishRoom {
+            showCancelConfirm = true
+        } else {
+            cancel()
+        }
+    }
+
+    private var cancelConfirmTitle: String {
+        if model.finishedRoomCount == 1 {
+            return "1 erfassten Raum verwerfen?"
+        }
+        if model.finishedRoomCount > 1 {
+            return "\(model.finishedRoomCount) erfasste Räume verwerfen?"
+        }
+        return "Laufenden Scan verwerfen?"
+    }
+
     private func cancel() {
         model.teardown()
         dismiss()
@@ -389,62 +453,22 @@ struct MultiRoomScanView: View {
     }
 
     /// Wandelt die erfassten Räume um, erkennt Trennwände und legt sie ab.
+    /// Die eigentliche Arbeit macht die gemeinsame Pipeline in
+    /// `ScanDraftStore.persist` – dieselbe, die auch eine wiedergefundene
+    /// Entwurfs-Sitzung übernimmt (Trennwand-Erkennung, Normalisierung,
+    /// Fotos, USDZ – Kommentare dort).
     private func persist(captured: [CapturedRoom], photos: [[Data]]) {
-        var taken = Set(store.currentRooms.map(\.name))
-        var rooms: [Room] = []
-
         let headingOffset = model.heading.offsetDegrees
-        for (offset, capturedRoom) in captured.enumerated() {
-            let name = Self.freeName(preferred: offset + 1, taken: &taken)
-            var room = RoomPlanConverter.room(from: capturedRoom, name: name,
-                                              headingOffsetDegrees: headingOffset)
-
-            let roomPhotos = photos.indices.contains(offset) ? photos[offset] : []
-            let photoNames = roomPhotos.compactMap { store.savePhotoData($0) }
-            if !photoNames.isEmpty { room.photoFilenames = photoNames }
-
-            // 3D-Modell je Raum sichern (wie beim Einzelraum-Scan). Schlägt
-            // der Export fehl, bleibt der Raum trotzdem erhalten.
-            let modelName = UUID().uuidString + ".usdz"
-            if (try? capturedRoom.export(to: store.modelURL(named: modelName))) != nil {
-                room.modelFilename = modelName
-            }
-            rooms.append(room)
-        }
-
-        // Kernstück: Wände, die einer Wand eines Nachbarraums gegenüberstehen,
-        // werden zu Innenwänden. Bewusst NUR innerhalb dieser Scan-Sitzung –
-        // Räume aus früheren Sitzungen haben ein eigenes Koordinatensystem,
-        // ein Vergleich mit ihnen würde zufällige Treffer liefern und die
-        // Heizlast gefährlich zu klein rechnen.
-        let pairCount = RoomAdjacency.detect(in: rooms).pairCount
-        var adjusted = RoomAdjacency.applied(to: rooms)
-
-        // Die Öffnungsabzüge (Fenster/Türen) hängen anteilig an den
-        // AUSSENwänden. Da eben Wände auf innen umgestellt wurden, muss der
-        // Abzug neu verteilt werden – sonst bliebe er auf Wänden liegen, die
-        // gar nicht mehr in die Transmission eingehen, und die verbleibende
-        // Außenwand wäre zu groß. (Gleiche Normalisierung wie im Raum-Editor.)
-        for index in adjusted.indices {
-            adjusted[index].walls = WallAreaNormalizer.redistributeIfScanned(
-                walls: adjusted[index].walls,
-                doors: adjusted[index].doors,
-                windows: adjusted[index].windows)
-        }
-
-        for room in adjusted { store.add(room) }
-        model.finishSaving(summary: Self.summaryText(roomCount: adjusted.count,
-                                                     pairCount: pairCount,
+        let outcome = ScanDraftStore.persist(captured: captured,
+                                             photosPerRoom: photos,
+                                             headingOffsetDegrees: headingOffset,
+                                             store: store)
+        // Erst NACH dem erfolgreichen Speichern den Entwurf löschen – stirbt
+        // die App mitten im Speichern, bleibt er als Rettungsanker liegen.
+        model.clearDraft()
+        model.finishSaving(summary: Self.summaryText(roomCount: outcome.roomCount,
+                                                     pairCount: outcome.pairCount,
                                                      compassUsed: headingOffset != nil))
-    }
-
-    /// Vergibt fortlaufende, im Projekt noch freie Raumnamen („Raum 1", „Raum 2" …).
-    private static func freeName(preferred: Int, taken: inout Set<String>) -> String {
-        var number = max(1, preferred)
-        while taken.contains("Raum \(number)") { number += 1 }
-        let name = "Raum \(number)"
-        taken.insert(name)
-        return name
     }
 
     private static func summaryText(roomCount: Int, pairCount: Int,

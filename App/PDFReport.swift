@@ -12,7 +12,8 @@ enum PDFReport {
     private static let margin: CGFloat = 48
 
     static func generate(room: Room, heatingResult: HeatingLoadResult,
-                         photoURLs: [URL] = [], project: Project? = nil) -> URL {
+                         photoURLs: [URL] = [], pipePhotoURLs: [URL] = [],
+                         project: Project? = nil) -> URL {
         let bounds = CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight)
         let accent = UIColor(red: 0.9, green: 0.4, blue: 0.1, alpha: 1)
 
@@ -73,6 +74,9 @@ enum PDFReport {
                      font: .systemFont(ofSize: 9, weight: .regular), color: .gray)
 
             drawPhotoPages(ctx: ctx, roomName: room.name, photoURLs: photoURLs)
+            drawPhotoPages(ctx: ctx, roomName: room.name, photoURLs: pipePhotoURLs,
+                           title: "BOHRVERBOT – verlegte FBH-Rohre",
+                           subtitle: "Rohrlage vor dem Verguss dokumentiert. Vor JEDEM Bohren oder Dübeln in den Boden diese Fotos prüfen.")
         }
         return url
     }
@@ -81,7 +85,8 @@ enum PDFReport {
                          result: CoolingLoadResult,
                          recommendation: DeviceRecommendation,
                          region: ClimateRegion,
-                         photoURLs: [URL] = [], project: Project? = nil) -> URL {
+                         photoURLs: [URL] = [], pipePhotoURLs: [URL] = [],
+                         project: Project? = nil) -> URL {
         let bounds = CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight)
         let accent = UIColor(red: 0.33, green: 0.29, blue: 0.72, alpha: 1)
 
@@ -155,6 +160,9 @@ enum PDFReport {
                      font: .systemFont(ofSize: 9, weight: .regular), color: .gray)
 
             drawPhotoPages(ctx: ctx, roomName: room.name, photoURLs: photoURLs)
+            drawPhotoPages(ctx: ctx, roomName: room.name, photoURLs: pipePhotoURLs,
+                           title: "BOHRVERBOT – verlegte FBH-Rohre",
+                           subtitle: "Rohrlage vor dem Verguss dokumentiert. Vor JEDEM Bohren oder Dübeln in den Boden diese Fotos prüfen.")
         }
         return url
     }
@@ -232,14 +240,22 @@ enum PDFReport {
 
     /// Hängt pro Foto eine Seite „Fotodokumentation" an.
     private static func drawPhotoPages(ctx: UIGraphicsPDFRendererContext,
-                                       roomName: String, photoURLs: [URL]) {
+                                       roomName: String, photoURLs: [URL],
+                                       title: String = "Fotodokumentation",
+                                       subtitle: String? = nil) {
         for (index, url) in photoURLs.enumerated() {
             guard let image = UIImage(contentsOfFile: url.path) else { continue }
             ctx.beginPage()
             var y: CGFloat = margin
-            y = draw("Fotodokumentation – \(roomName) (\(index + 1)/\(photoURLs.count))",
+            y = draw("\(title) – \(roomName) (\(index + 1)/\(photoURLs.count))",
                      at: CGPoint(x: margin, y: y),
-                     font: .systemFont(ofSize: 16, weight: .semibold), color: .black)
+                     font: .systemFont(ofSize: 16, weight: .semibold),
+                     color: subtitle == nil ? .black : .systemRed)
+            if let subtitle {
+                y = drawWrapped(subtitle, at: CGPoint(x: margin, y: y + 4),
+                                width: pageWidth - 2 * margin,
+                                font: .systemFont(ofSize: 10, weight: .regular), color: .darkGray)
+            }
             y += 12
 
             let maxRect = CGRect(x: margin, y: y,

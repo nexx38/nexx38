@@ -134,6 +134,56 @@ struct BuildingView: View {
             }
 
             Section {
+                HStack {
+                    Text("Jahresverbrauch")
+                    Spacer()
+                    TextField("kWh", value: Binding(
+                        get: { store.building.annualConsumptionKWh ?? 0 },
+                        set: { store.building.annualConsumptionKWh = $0 > 0 ? $0 : nil }),
+                              format: .number)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 110)
+                    Text("kWh").foregroundStyle(.secondary)
+                }
+                if let kwh = store.building.annualConsumptionKWh,
+                   let check = ConsumptionCheck.check(annualKWh: kwh,
+                                                      dhwPersons: store.building.dhwPersons,
+                                                      computedLoadW: heatingTotal) {
+                    row("Warmwasser-Abzug", String(format: "− %.0f kWh (%d Pers.)",
+                                                   check.dhwKWh, store.building.dhwPersons))
+                    row("Ist-Heizlast aus Verbrauch", String(format: "≈ %.1f kW", check.impliedLoadW / 1000))
+                    HStack {
+                        Text("Berechnung ÷ Verbrauch")
+                        Spacer()
+                        Text(String(format: "× %.2f", check.ratio))
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(check.verdict == .plausibel ? .green : .red)
+                    }
+                    if let advice = check.advice {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                            Text(advice).font(.footnote)
+                        }
+                        .listRowBackground(Color.red.opacity(0.10))
+                    } else {
+                        Label("Berechnung passt zum realen Verbrauch.", systemImage: "checkmark.seal.fill")
+                            .font(.subheadline).foregroundStyle(.green)
+                    }
+                } else if store.building.annualConsumptionKWh != nil {
+                    Text("Keine Aussage möglich – Verbrauch zu klein für die Personenzahl oder noch keine Räume erfasst.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Verbrauchs-Gegenprobe")
+            } footer: {
+                Text(String(format: "Gasrechnung der letzten Jahre gemittelt eintragen (m³ Gas × %.0f = kWh; Heizöl: Liter × 10). Rechnung: (Verbrauch − Warmwasser) × Kesselwirkungsgrad %.0f %% ÷ %.0f Vollbenutzungsstunden. Das ist der anerkannte Plausibilitätsweg – weicht die Norm-Rechnung stark ab, steckt fast immer ein Eingabefehler dahinter.",
+                            ConsumptionCheck.kwhPerCubicMeterGas,
+                            ConsumptionCheck.defaultEfficiency * 100,
+                            ConsumptionCheck.defaultFullLoadHours))
+            }
+
+            Section {
                 if heatingTotal <= 0 {
                     Text("Erst Räume mit Heizlast erfassen – ohne Gebäudeheizlast keine Gerätempfehlung.")
                         .font(.footnote)
@@ -289,21 +339,31 @@ struct BuildingView: View {
             }
         }
         .task {
-            pdfURL = BuildingPDFReport.generate(rooms: store.currentRooms, settings: store.building,
-                                                project: store.currentProject)
-            vdzURL = VdZPDFReport.generate(rooms: store.currentRooms, settings: store.building,
-                                           project: store.currentProject)
+            regeneratePDFs()
         }
         .onChange(of: store.building) { _, _ in
             // Rücklauf muss unter dem Vorlauf bleiben (sonst Unsinnswerte).
             if store.building.returnTemp >= store.building.flowTemp {
                 store.building.returnTemp = max(25, store.building.flowTemp - 10)
             }
-            pdfURL = BuildingPDFReport.generate(rooms: store.currentRooms, settings: store.building,
-                                                project: store.currentProject)
-            vdzURL = VdZPDFReport.generate(rooms: store.currentRooms, settings: store.building,
-                                           project: store.currentProject)
+            // Entprellt: bei vollen Projekten dauert die PDF-Erzeugung spürbar –
+            // ohne Bremse ruckelt jeder einzelne Stepper-Tipp (Feld-Befund).
+            pdfDebounce?.cancel()
+            pdfDebounce = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                guard !Task.isCancelled else { return }
+                regeneratePDFs()
+            }
         }
+    }
+
+    @State private var pdfDebounce: Task<Void, Never>?
+
+    private func regeneratePDFs() {
+        pdfURL = BuildingPDFReport.generate(rooms: store.currentRooms, settings: store.building,
+                                            project: store.currentProject)
+        vdzURL = VdZPDFReport.generate(rooms: store.currentRooms, settings: store.building,
+                                       project: store.currentProject)
     }
 
     // MARK: - Förderunterlagen (VdZ / BEG)

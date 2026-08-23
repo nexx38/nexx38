@@ -14,6 +14,8 @@ struct RoomEditView: View {
     @EnvironmentObject var store: RoomStore
     @Binding var room: Room
     @State private var viewerTarget: PhotoViewerTarget?
+    @State private var pipeViewerTarget: PhotoViewerTarget?
+    @State private var showPipeCamera = false
 
     private var region: ClimateRegion { ClimateRegion.region(id: room.climateRegionID) }
     private var result: CoolingLoadResult {
@@ -480,6 +482,50 @@ struct RoomEditView: View {
                 Text("Kurzverfahren angelehnt an DIN EN 1264. Die erforderliche Vorlauftemperatur ist bei Wärmepumpen die wichtigste Zahl – je niedriger, desto besser die Arbeitszahl. Der Kreis-Vorschlag teilt die Raumfläche so auf, dass kein Kreis die Rohr-Höchstlänge reißt (VA 15, 16 × 2); Randstreifen und Möbelzonen anschließend je Kreis abziehen. Herstellerauslegung bleibt maßgebend.")
             }
 
+            if room.underfloorLoops?.isEmpty == false || room.pipePhotoFilenames?.isEmpty == false {
+                Section {
+                    if let photos = room.pipePhotoFilenames, !photos.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(photos, id: \.self) { name in
+                                    if let image = UIImage(contentsOfFile: store.photoURL(named: name).path) {
+                                        Image(uiImage: image)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: 92, height: 92)
+                                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                                            .onTapGesture {
+                                                pipeViewerTarget = PhotoViewerTarget(
+                                                    index: photos.firstIndex(of: name) ?? 0)
+                                            }
+                                            .contextMenu {
+                                                Button(role: .destructive) {
+                                                    store.removePhotoFile(named: name)
+                                                    room.pipePhotoFilenames?.removeAll { $0 == name }
+                                                } label: {
+                                                    Label("Foto löschen", systemImage: "trash")
+                                                }
+                                            }
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                    if CameraPicker.isAvailable {
+                        Button {
+                            showPipeCamera = true
+                        } label: {
+                            Label("Rohr-Foto aufnehmen (vor Verguss)", systemImage: "camera.fill")
+                        }
+                    }
+                } header: {
+                    Text("Bohrschutz – verlegte Rohre")
+                } footer: {
+                    Text("Die verlegten Rohre VOR dem Verguss fotografieren – möglichst senkrecht von oben, mit Türen/Fenstern im Bild als Bezugspunkt. Die Fotos landen als Seite „Bohrverbot“ im Raum-PDF: wer in zwei Jahren die Küche bohrt, sieht wo die Rohre liegen.")
+                }
+            }
+
             Section("Innere Lasten") {
                 Stepper(value: $room.internalLoads.persons, in: 0...50) {
                     Text("Personen: \(room.internalLoads.persons)")
@@ -625,6 +671,21 @@ struct RoomEditView: View {
             PhotoViewerView(photoNames: room.photoFilenames ?? [],
                             startIndex: target.index,
                             urlFor: { store.photoURL(named: $0) })
+        }
+        .fullScreenCover(item: $pipeViewerTarget) { target in
+            PhotoViewerView(photoNames: room.pipePhotoFilenames ?? [],
+                            startIndex: target.index,
+                            urlFor: { store.photoURL(named: $0) })
+        }
+        .sheet(isPresented: $showPipeCamera) {
+            CameraPicker { data in
+                if let name = store.savePhotoData(data) {
+                    var list = room.pipePhotoFilenames ?? []
+                    list.append(name)
+                    room.pipePhotoFilenames = list
+                }
+            }
+            .ignoresSafeArea()
         }
     }
 }

@@ -40,6 +40,9 @@ public struct BuildingSettings: Codable, Hashable, Sendable {
     /// Durchlaufprinzip als Kombitherme (false). Bestimmt, ob die Heizlast
     /// oder die Zapf-Spitzenleistung die Gerätegröße diktiert.
     public var gasWithStorage: Bool
+    /// Realer Jahres-Brennstoffverbrauch in kWh für die Verbrauchs-
+    /// Gegenprobe der Heizlast. nil/0 = keine Angabe, Prüfung aus.
+    public var annualConsumptionKWh: Double?
 
     public init(dhwPersons: Int = 3, blockingHours: Double = 2,
                 flowTemp: Double = 55, returnTemp: Double = 45,
@@ -49,7 +52,8 @@ public struct BuildingSettings: Codable, Hashable, Sendable {
                 valveModelID: String? = nil,
                 vdz: VdZInputs = VdZInputs(),
                 pump: PumpSizingInput = PumpSizingInput(),
-                gasWithStorage: Bool = true) {
+                gasWithStorage: Bool = true,
+                annualConsumptionKWh: Double? = nil) {
         self.dhwPersons = dhwPersons
         self.blockingHours = blockingHours
         self.flowTemp = flowTemp
@@ -63,13 +67,14 @@ public struct BuildingSettings: Codable, Hashable, Sendable {
         self.vdz = vdz
         self.pump = pump
         self.gasWithStorage = gasWithStorage
+        self.annualConsumptionKWh = annualConsumptionKWh
     }
 
     private enum CodingKeys: String, CodingKey {
         case dhwPersons, blockingHours, flowTemp, returnTemp
         case underfloorFlowTemp, underfloorReturnTemp
         case spreadK, simultaneity, components, valveModelID, vdz, pump
-        case gasWithStorage
+        case gasWithStorage, annualConsumptionKWh
     }
 
     public init(from decoder: Decoder) throws {
@@ -85,6 +90,7 @@ public struct BuildingSettings: Codable, Hashable, Sendable {
         self.components    = (try? c.decode(BuildingComponents.self, forKey: .components)) ?? BuildingComponents()
         self.valveModelID  = try? c.decode(String.self, forKey: .valveModelID)
         self.gasWithStorage = (try? c.decode(Bool.self, forKey: .gasWithStorage)) ?? true
+        self.annualConsumptionKWh = try? c.decode(Double.self, forKey: .annualConsumptionKWh)
         self.vdz           = (try? c.decode(VdZInputs.self, forKey: .vdz)) ?? VdZInputs()
         self.pump          = (try? c.decode(PumpSizingInput.self, forKey: .pump)) ?? PumpSizingInput()
     }

@@ -59,10 +59,12 @@ struct ResultView: View {
         .task {
             // Einmal erzeugen statt bei jedem Render – mit Fotos wäre das teuer.
             let photoURLs = (room.photoFilenames ?? []).map { store.photoURL(named: $0) }
+            let pipeURLs = (room.pipePhotoFilenames ?? []).map { store.photoURL(named: $0) }
             let project = store.projects.first { $0.id == room.projectID }
             pdfURL = PDFReport.generate(room: room, result: result,
                                         recommendation: recommendation, region: region,
-                                        photoURLs: photoURLs, project: project)
+                                        photoURLs: photoURLs, pipePhotoURLs: pipeURLs,
+                                        project: project)
         }
     }
 

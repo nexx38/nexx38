@@ -255,6 +255,9 @@ public struct Room: Codable, Identifiable, Hashable, Sendable {
     /// Heizkreise der Fußbodenheizung in diesem Raum. Ein Raum kann beides
     /// haben (Heizkörper + Fußboden), deshalb zwei getrennte Listen.
     public var underfloorLoops: [UnderfloorLoop]?
+    /// Fotos der VERLEGTEN Fußbodenheizungs-Rohre vor dem Verguss –
+    /// der „Bohrschutz-Plan": wer später bohrt, sieht wo die Rohre liegen.
+    public var pipePhotoFilenames: [String]?
     /// Zugehöriges Projekt (Kunde/Objekt). Optional: alte Dateien ohne
     /// Projekt werden beim Laden dem Standard-Projekt zugeordnet.
     public var projectID: UUID?
@@ -286,7 +289,8 @@ public struct Room: Codable, Identifiable, Hashable, Sendable {
                 modelFilename: String? = nil,
                 storey: Int? = nil,
                 usageProfile: String? = nil,
-                underfloorLoops: [UnderfloorLoop]? = nil) {
+                underfloorLoops: [UnderfloorLoop]? = nil,
+                pipePhotoFilenames: [String]? = nil) {
         self.id = id
         self.name = name
         self.floorArea = floorArea
@@ -308,5 +312,6 @@ public struct Room: Codable, Identifiable, Hashable, Sendable {
         self.storey = storey
         self.usageProfile = usageProfile
         self.underfloorLoops = underfloorLoops
+        self.pipePhotoFilenames = pipePhotoFilenames
     }
 }

@@ -88,6 +88,81 @@ public enum RadiatorVerdict: String, Sendable {
     }
 }
 
+// MARK: - Heizkörper-Vorschlag
+
+/// Vorschlag für NEUE Heizkörper – das Gegenstück zum Bestands-Check:
+/// welcher Typ und welche Baugröße decken die Raumheizlast bei den
+/// geplanten Vor-/Rücklauftemperaturen?
+public struct RadiatorSuggestion: Sendable {
+    public var type: RadiatorType
+    /// Baulänge in m (auf 100-mm-Marktraster aufgerundet).
+    public var widthM: Double
+    public var heightM: Double
+    /// Anzahl gleicher Heizkörper – ein großer Raum braucht mehrere,
+    /// auch damit die Wärme nicht aus einer einzigen Ecke kommt.
+    public var count: Int
+    /// Leistung EINES Heizkörpers bei den Auslegungstemperaturen in W.
+    public var powerPerRadiatorW: Double
+    public var totalPowerW: Double { powerPerRadiatorW * Double(count) }
+}
+
+public enum RadiatorSizing {
+
+    /// Kleinste marktübliche Baulänge in m.
+    public static let minLengthM: Double = 0.4
+
+    /// Schlankester Typ zuerst: flache Körper tragen weniger auf und sind
+    /// günstiger – erst wenn die Baulänge nicht mehr reicht, wird der Typ
+    /// tiefer. Typ 10 und Glieder bleiben bewusst draußen (Sonderfälle).
+    static let ladder: [RadiatorType] = [.typ11, .typ21, .typ22, .typ33]
+
+    /// Schlägt Typ + Baugröße vor, die `demandW` bei flow/ret/roomTemp
+    /// decken. `heightM` = gewünschte Bauhöhe (üblich 0,6 m unterm
+    /// Fenster), `maxLengthM` = längster gewünschter Einzelkörper.
+    /// nil, wenn keine Last anliegt oder die Temperaturen keinen
+    /// Wärmestrom zulassen (Vor-/Rücklauf-Mittel unter Raumtemperatur).
+    public static func suggest(demandW: Double,
+                               flow: Double, ret: Double, roomTemp: Double,
+                               heightM: Double = 0.6,
+                               maxLengthM: Double = 2.0) -> RadiatorSuggestion? {
+        guard demandW > 0, heightM > 0, maxLengthM >= minLengthM else { return nil }
+
+        // Leistung je Meter Baulänge über den vorhandenen Rechenweg –
+        // dieselbe Formel wie der Bestands-Check, damit Vorschlag und
+        // Prüfung nie auseinanderlaufen.
+        func wattPerMeter(_ type: RadiatorType) -> Double {
+            Radiator(type: type, widthM: 1, heightM: heightM)
+                .power(flow: flow, ret: ret, roomTemp: roomTemp)
+        }
+        func gridLength(_ raw: Double) -> Double {
+            max(minLengthM, (raw / 0.1).rounded(.up) * 0.1)
+        }
+        func build(_ type: RadiatorType, length: Double, count: Int) -> RadiatorSuggestion {
+            let power = Radiator(type: type, widthM: length, heightM: heightM)
+                .power(flow: flow, ret: ret, roomTemp: roomTemp)
+            return RadiatorSuggestion(type: type, widthM: length, heightM: heightM,
+                                      count: count, powerPerRadiatorW: power)
+        }
+
+        guard wattPerMeter(.typ33) > 0 else { return nil }
+
+        for type in ladder {
+            let perMeter = wattPerMeter(type)
+            guard perMeter > 0 else { continue }
+            let length = gridLength(demandW / perMeter)
+            if length <= maxLengthM {
+                return build(type, length: length, count: 1)
+            }
+        }
+
+        // Selbst Typ 33 sprengt die Wunschlänge → mehrere gleiche Körper.
+        let perMeter = wattPerMeter(.typ33)
+        let count = max(2, Int((demandW / (perMeter * maxLengthM)).rounded(.up)))
+        let lengthEach = gridLength(demandW / Double(count) / perMeter)
+        return build(.typ33, length: lengthEach, count: count)
+    }
+}
+
 public struct RadiatorCheckResult: Sendable {
     /// Summenleistung aller Heizkörper des Raums bei VL/RL in W.
     public var capacity: Double

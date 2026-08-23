@@ -91,6 +91,57 @@ final class SystemSizingTests: XCTestCase {
                       "Alte Dateien ohne das Feld fallen auf Speicherbetrieb zurück")
     }
 
+    // MARK: - Heizkörper-Vorschlag
+
+    /// Von Hand: Faktor (30/50)^1,3 = 0,5148 bei 55/45/20. Typ 11, 0,6 m
+    /// hoch → 324,3 W je Meter. 300 W Bedarf → 0,93 m → Raster 1,0 m.
+    func testRadiatorSuggestSmallLoadPicksSlimType() throws {
+        let s = try XCTUnwrap(RadiatorSizing.suggest(demandW: 300, flow: 55, ret: 45,
+                                                     roomTemp: 20))
+        XCTAssertEqual(s.type, .typ11)
+        XCTAssertEqual(s.widthM, 1.0, accuracy: 0.001)
+        XCTAssertEqual(s.count, 1)
+        XCTAssertGreaterThanOrEqual(s.totalPowerW, 300)
+    }
+
+    /// 1000 W: Typ 11 bräuchte 3,08 m, Typ 21 2,4 m – beides über der
+    /// 2-m-Wunschlänge; Typ 22 kommt mit 2,0 m aus (1050 W).
+    func testRadiatorSuggestClimbsLadderWhenTooLong() throws {
+        let s = try XCTUnwrap(RadiatorSizing.suggest(demandW: 1000, flow: 55, ret: 45,
+                                                     roomTemp: 20))
+        XCTAssertEqual(s.type, .typ22)
+        XCTAssertEqual(s.widthM, 2.0, accuracy: 0.001)
+        XCTAssertEqual(s.count, 1)
+        XCTAssertEqual(s.powerPerRadiatorW, 1050.09, accuracy: 0.5)
+    }
+
+    /// 4000 W sprengen auch Typ 33 (5,5 m nötig) → 3 gleiche Körper
+    /// à 1,9 m, zusammen 4137 W ≥ Bedarf.
+    func testRadiatorSuggestSplitsIntoMultiple() throws {
+        let s = try XCTUnwrap(RadiatorSizing.suggest(demandW: 4000, flow: 55, ret: 45,
+                                                     roomTemp: 20))
+        XCTAssertEqual(s.type, .typ33)
+        XCTAssertEqual(s.count, 3)
+        XCTAssertEqual(s.widthM, 1.9, accuracy: 0.001)
+        XCTAssertLessThanOrEqual(s.widthM, 2.0)
+        XCTAssertGreaterThanOrEqual(s.totalPowerW, 4000)
+    }
+
+    /// Winzige Last: unter die Mindest-Baulänge 0,4 m geht kein Vorschlag.
+    func testRadiatorSuggestClampsToMinimumLength() throws {
+        let s = try XCTUnwrap(RadiatorSizing.suggest(demandW: 50, flow: 55, ret: 45,
+                                                     roomTemp: 20))
+        XCTAssertEqual(s.widthM, 0.4, accuracy: 0.001)
+        XCTAssertEqual(s.count, 1)
+    }
+
+    /// Keine Last oder kein nutzbarer Wärmestrom (Mitteltemperatur unter
+    /// Raumtemperatur) → kein Vorschlag statt Unsinnszahlen.
+    func testRadiatorSuggestRefusesImpossibleInput() {
+        XCTAssertNil(RadiatorSizing.suggest(demandW: 0, flow: 55, ret: 45, roomTemp: 20))
+        XCTAssertNil(RadiatorSizing.suggest(demandW: 800, flow: 24, ret: 20, roomTemp: 24))
+    }
+
     // MARK: - Gas-Brennwert
 
     /// Kombitherme im sanierten Altbau: 8 kW Heizlast, aber die Dusche

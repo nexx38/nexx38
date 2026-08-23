@@ -53,6 +53,22 @@ struct RoomEditView: View {
         )
     }
 
+    /// Heizkörper-Vorschlag für Räume OHNE erfasste Heizkörper: Typ und
+    /// Baugröße, die die Raumheizlast bei den Gebäude-Temperaturen decken.
+    private var radiatorSuggestion: RadiatorSuggestion? {
+        guard radiatorsBinding.wrappedValue.isEmpty else { return nil }
+        return RadiatorSizing.suggest(demandW: heatingResult.total,
+                                      flow: store.building.flowTemp,
+                                      ret: store.building.returnTemp,
+                                      roomTemp: room.heating?.indoorTemperature ?? 20)
+    }
+
+    private func radiatorSuggestionLabel(_ s: RadiatorSuggestion) -> String {
+        let size = String(format: "%.0f × %.0f cm", s.widthM * 100, s.heightM * 100)
+        let prefix = s.count > 1 ? "\(s.count) × " : ""
+        return "Vorschlag: \(prefix)\(s.type.label), \(size) (deckt \(Int(s.totalPowerW)) W)"
+    }
+
     /// Richtwert, in wie viele gleich große Kreise dieser Raum aufgeteilt
     /// werden sollte, damit keiner die Rohr-Höchstlänge reißt (Standard-
     /// Verlegeabstand VA15 / Rohr 16×2 – der Monteur kann beides je Kreis
@@ -318,6 +334,17 @@ struct RoomEditView: View {
                                    roomTemp: room.heating?.indoorTemperature ?? 20)
                 }
                 .onDelete { radiatorsBinding.wrappedValue.remove(atOffsets: $0) }
+                if let suggestion = radiatorSuggestion {
+                    Button {
+                        radiatorsBinding.wrappedValue = (0..<suggestion.count).map { _ in
+                            Radiator(type: suggestion.type,
+                                     widthM: suggestion.widthM,
+                                     heightM: suggestion.heightM)
+                        }
+                    } label: {
+                        Label(radiatorSuggestionLabel(suggestion), systemImage: "wand.and.stars")
+                    }
+                }
                 Button {
                     radiatorsBinding.wrappedValue.append(Radiator(type: .typ22, widthM: 1.0, heightM: 0.6))
                 } label: {

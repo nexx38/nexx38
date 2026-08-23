@@ -23,6 +23,9 @@ final class ScanModel: ObservableObject {
     /// zusammen mit dem Raum gespeichert.
     var capturedJPEGs: [Data] = []
 
+    /// Kompass-Abgleich für die automatische Himmelsrichtung der Fenster.
+    let heading = HeadingSampler()
+
     var onStart: (() -> Void)?
     var onStop: (() -> Void)?
     var onCapturePhoto: (() -> Void)?
@@ -90,7 +93,8 @@ struct RoomScanView: View {
                 let base = "Gescannter Raum"
                 let existing = store.currentRooms.filter { $0.name.hasPrefix(base) }.count
                 let name = existing == 0 ? base : "\(base) \(existing + 1)"
-                var room = RoomPlanConverter.room(from: captured, name: name)
+                var room = RoomPlanConverter.room(from: captured, name: name,
+                                                  headingOffsetDegrees: model.heading.offsetDegrees)
                 let names = model.capturedJPEGs.compactMap { store.savePhotoData($0) }
                 if !names.isEmpty { room.photoFilenames = names }
                 // 3D-Modell des Scans sichern (Apples parametrischer USDZ-Export).
@@ -127,8 +131,17 @@ struct RoomScanRepresentable: UIViewRepresentable {
         view.captureSession.delegate = context.coordinator
         view.delegate = context.coordinator
         context.coordinator.captureView = view
-        model.onStart = { view.captureSession.run(configuration: RoomCaptureSession.Configuration()) }
-        model.onStop  = { view.captureSession.stop() }
+        model.heading.cameraTransform = { [weak view] in
+            view?.captureSession.arSession.currentFrame?.camera.transform
+        }
+        model.onStart = { [weak model] in
+            view.captureSession.run(configuration: RoomCaptureSession.Configuration())
+            model?.heading.start()
+        }
+        model.onStop  = { [weak model] in
+            model?.heading.stop()
+            view.captureSession.stop()
+        }
         model.onCapturePhoto = { [weak view, weak model] in
             guard let view, let model,
                   let frame = view.captureSession.arSession.currentFrame,

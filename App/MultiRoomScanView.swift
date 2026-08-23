@@ -67,6 +67,10 @@ final class MultiRoomScanModel: ObservableObject {
     /// Abschlusstext („X Räume erfasst, Y Trennwände …").
     @Published var summaryText: String?
 
+    /// Kompass-Abgleich über die GANZE Sitzung: ein Koordinatensystem, ein
+    /// Versatz – gilt für alle Räume dieser Sitzung gleichermaßen.
+    let heading = HeadingSampler()
+
     /// Fertige Räume dieser Sitzung – alle im selben Koordinatensystem.
     private(set) var capturedRooms: [CapturedRoom] = []
     /// Fotos je fertigem Raum, gleiche Reihenfolge wie `capturedRooms`.
@@ -389,9 +393,11 @@ struct MultiRoomScanView: View {
         var taken = Set(store.currentRooms.map(\.name))
         var rooms: [Room] = []
 
+        let headingOffset = model.heading.offsetDegrees
         for (offset, capturedRoom) in captured.enumerated() {
             let name = Self.freeName(preferred: offset + 1, taken: &taken)
-            var room = RoomPlanConverter.room(from: capturedRoom, name: name)
+            var room = RoomPlanConverter.room(from: capturedRoom, name: name,
+                                              headingOffsetDegrees: headingOffset)
 
             let roomPhotos = photos.indices.contains(offset) ? photos[offset] : []
             let photoNames = roomPhotos.compactMap { store.savePhotoData($0) }
@@ -428,7 +434,8 @@ struct MultiRoomScanView: View {
 
         for room in adjusted { store.add(room) }
         model.finishSaving(summary: Self.summaryText(roomCount: adjusted.count,
-                                                     pairCount: pairCount))
+                                                     pairCount: pairCount,
+                                                     compassUsed: headingOffset != nil))
     }
 
     /// Vergibt fortlaufende, im Projekt noch freie Raumnamen („Raum 1", „Raum 2" …).
@@ -440,12 +447,16 @@ struct MultiRoomScanView: View {
         return name
     }
 
-    private static func summaryText(roomCount: Int, pairCount: Int) -> String {
+    private static func summaryText(roomCount: Int, pairCount: Int,
+                                    compassUsed: Bool = false) -> String {
         let rooms = roomCount == 1 ? "1 Raum erfasst" : "\(roomCount) Räume erfasst"
         let walls = pairCount == 1
             ? "1 Trennwand automatisch als Innenwand erkannt"
             : "\(pairCount) Trennwände automatisch als Innenwand erkannt"
         var text = "\(rooms), \(walls)."
+        text += compassUsed
+            ? " Himmelsrichtungen der Fenster per Kompass vorbelegt – bitte prüfen (Gebäude stören den Kompass)."
+            : " Kompass lieferte keine verlässliche Richtung – Fenster stehen auf Süd, bitte setzen."
 
         if roomCount == 1 {
             text += "\n\nMit nur einem Raum lässt sich keine Trennwand erkennen – "
@@ -477,10 +488,16 @@ struct MultiRoomScanRepresentable: UIViewRepresentable {
         view.captureSession.delegate = context.coordinator
         view.delegate = context.coordinator
 
+        model.heading.cameraTransform = { [weak view] in
+            view?.captureSession.arSession.currentFrame?.camera.transform
+        }
         model.onStartRoom = { [weak view, weak model] in
             guard let view, let model, !model.isSessionRunning else { return }
             model.isSessionRunning = true
             view.captureSession.run(configuration: RoomCaptureSession.Configuration())
+            // Läuft über alle Räume durch (start ist idempotent) und wird
+            // erst beim Teardown beendet – der Versatz wächst mit jedem Raum.
+            model.heading.start()
         }
 
         model.onStopRoom = { [weak view, weak model] in
@@ -536,6 +553,7 @@ struct MultiRoomScanRepresentable: UIViewRepresentable {
 
         model.onTeardown = { [weak view, weak model] in
             guard let view, let model else { return }
+            model.heading.stop()
             if model.isSessionRunning {
                 model.isSessionRunning = false
                 // Hier MIT Pause: der Scan wird verworfen, Kamera frei.

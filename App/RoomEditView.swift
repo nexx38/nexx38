@@ -288,7 +288,7 @@ struct RoomEditView: View {
             } header: {
                 Text("Fenster · Ausrichtung")
             } footer: {
-                Text("Die Himmelsrichtung bestimmt den solaren Eintrag – bei der Kühllast der größte Posten.")
+                Text("Die Himmelsrichtung bestimmt den solaren Eintrag – bei der Kühllast der größte Posten. Beim Scan wird sie per Kompass vorbelegt (in Gebäuden ±20° ungenau) – bitte prüfen.")
             }
 
             Section {

@@ -22,7 +22,11 @@ enum RoomPlanConverter {
                             x2: cx + ax * half, z2: cz + az * half)
     }
 
-    static func room(from captured: CapturedRoom, name: String = "Gescannter Raum") -> Room {
+    /// `headingOffsetDegrees`: Kompass-Versatz aus `HeadingSampler` – wenn
+    /// vorhanden, bekommen Fenster und Glastüren ihre Himmelsrichtung
+    /// automatisch (sonst Vorgabe Süd, wie bisher).
+    static func room(from captured: CapturedRoom, name: String = "Gescannter Raum",
+                     headingOffsetDegrees: Double? = nil) -> Room {
         // Bodenniveau = Unterkante der niedrigsten Wand (für Brüstungshöhen).
         let floorY = captured.walls
             .map { Double($0.transform.columns.3.y) - Double($0.dimensions.y) / 2.0 }
@@ -77,7 +81,7 @@ enum RoomPlanConverter {
         // abziehen, sonst zählt die Öffnungsfläche doppelt (Wand-U + Öffnungs-U).
         let netWalls = WallAreaNormalizer.deductingOpenings(walls: walls, doors: doors, windows: windows)
 
-        return Room(
+        let room = Room(
             name: name,
             floorArea: floorArea,
             height: height,
@@ -86,6 +90,10 @@ enum RoomPlanConverter {
             windows: windows,
             scannedAt: Date()
         )
+        if let offset = headingOffsetDegrees {
+            return ScanHeading.assigningOrientations(to: room, offsetDegrees: offset)
+        }
+        return room
     }
 
     /// Lichte Raumhöhe = Median der Wandhöhen (robust gegen eine fehl­erkannte Wand).

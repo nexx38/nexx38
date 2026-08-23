@@ -87,5 +87,63 @@ final class SystemSizingTests: XCTestCase {
         XCTAssertEqual(decoded.dhwPersons, 3)
         XCTAssertEqual(decoded.flowTemp, 55, accuracy: 0.001)
         XCTAssertEqual(decoded.simultaneity, 0.8, accuracy: 0.001)
+        XCTAssertTrue(decoded.gasWithStorage,
+                      "Alte Dateien ohne das Feld fallen auf Speicherbetrieb zurück")
+    }
+
+    // MARK: - Gas-Brennwert
+
+    /// Kombitherme im sanierten Altbau: 8 kW Heizlast, aber die Dusche
+    /// verlangt 24 kW → Empfehlung 25 kW, und das Gerät „weiß", dass das
+    /// Warmwasser die Größe bestimmt hat.
+    func testGasCombiDhwGovernsSmallLoad() {
+        let r = GasBoilerSizing.recommend(heatingLoadW: 8000, dhwPersons: 3,
+                                          withStorage: false)
+        XCTAssertEqual(r.requiredKW, 24, accuracy: 0.001)
+        XCTAssertEqual(r.suggestedKW, 25, accuracy: 0.001)
+        XCTAssertTrue(r.dhwGoverns)
+        XCTAssertNil(r.storageLiters)
+    }
+
+    /// Große Heizlast über der Zapfleistung: die Heizlast gewinnt.
+    func testGasCombiLargeLoadGoverns() {
+        let r = GasBoilerSizing.recommend(heatingLoadW: 28000, dhwPersons: 3,
+                                          withStorage: false)
+        XCTAssertEqual(r.requiredKW, 28, accuracy: 0.001)
+        XCTAssertEqual(r.suggestedKW, 30, accuracy: 0.001)
+        XCTAssertFalse(r.dhwGoverns)
+    }
+
+    /// Speicherbetrieb mit Vorrangschaltung: das Gerät muss nur die
+    /// Heizlast können – 9,4 kW → kleinste Marktgröße 15 kW; Speicher für
+    /// 4 Personen = 4 × 40 l = 160 l.
+    func testGasWithStorageUsesHeatingLoadAndSizesStorage() {
+        let r = GasBoilerSizing.recommend(heatingLoadW: 9400, dhwPersons: 4,
+                                          withStorage: true)
+        XCTAssertEqual(r.requiredKW, 9.4, accuracy: 0.001)
+        XCTAssertEqual(r.suggestedKW, 15, accuracy: 0.001)
+        XCTAssertFalse(r.dhwGoverns)
+        XCTAssertEqual(r.storageLiters ?? 0, 160, accuracy: 0.001)
+    }
+
+    /// Kleiner Haushalt: unter 3 Personen greift das Mindestvolumen 120 l –
+    /// kleinere indirekt beheizte Speicher gibt es praktisch nicht.
+    func testGasStorageMinimumVolume() {
+        let r = GasBoilerSizing.recommend(heatingLoadW: 6000, dhwPersons: 1,
+                                          withStorage: true)
+        XCTAssertEqual(r.storageLiters ?? 0, 120, accuracy: 0.001)
+    }
+
+    /// Jenseits der Größenliste wird auf volle 5 kW aufgerundet, und
+    /// negative Heizlast (leeres Projekt) stürzt nicht ab.
+    func testGasEdgeCases() {
+        let big = GasBoilerSizing.recommend(heatingLoadW: 42000, dhwPersons: 3,
+                                            withStorage: true)
+        XCTAssertEqual(big.suggestedKW, 45, accuracy: 0.001)
+
+        let empty = GasBoilerSizing.recommend(heatingLoadW: -500, dhwPersons: 0,
+                                              withStorage: false)
+        XCTAssertEqual(empty.requiredKW, 24, accuracy: 0.001)
+        XCTAssertEqual(empty.suggestedKW, 25, accuracy: 0.001)
     }
 }

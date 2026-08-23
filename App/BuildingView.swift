@@ -11,6 +11,7 @@ struct BuildingView: View {
     @State private var vdzURL: URL?
 
     private var wpAccent: Color { Color(red: 0.9, green: 0.4, blue: 0.1) }
+    private var gasAccent: Color { Color(red: 0.15, green: 0.5, blue: 0.85) }
     private var acAccent: Color { Color(red: 0.33, green: 0.29, blue: 0.72) }
 
     private var heatingTotal: Double {
@@ -26,6 +27,11 @@ struct BuildingView: View {
         HeatPumpSizing.recommend(heatingLoadW: heatingTotal,
                                  dhwPersons: store.building.dhwPersons,
                                  blockingHours: store.building.blockingHours)
+    }
+    private var gasBoiler: GasBoilerRecommendation {
+        GasBoilerSizing.recommend(heatingLoadW: heatingTotal,
+                                  dhwPersons: store.building.dhwPersons,
+                                  withStorage: store.building.gasWithStorage)
     }
     private var multiSplit: MultiSplitPlan {
         MultiSplitSizing.plan(rooms: coolingLoads,
@@ -78,6 +84,39 @@ struct BuildingView: View {
                 Text("Wärmepumpen-Auslegung")
             } footer: {
                 Text("Überschlägig nach VDI 4645 (Heizlast + Warmwasser, hochgerechnet um die Sperrzeit). Bivalenzpunkt und Modulation klärt die Fachplanung.")
+            }
+
+            Section {
+                Toggle("Warmwasser über Speicher", isOn: $store.building.gasWithStorage)
+                row("Heizlast Gebäude", String(format: "%.0f W", heatingTotal.rounded()))
+                if store.building.gasWithStorage {
+                    if let liters = gasBoiler.storageLiters {
+                        row("Speicher-Empfehlung",
+                            String(format: "≈ %.0f l (%d Pers.)", liters, store.building.dhwPersons))
+                    }
+                } else {
+                    row("Zapf-Spitzenlast (Dusche)",
+                        String(format: "%.0f kW", GasBoilerSizing.dhwCombiKW))
+                }
+                row("Erforderlich", String(format: "%.1f kW", gasBoiler.requiredKW))
+                HStack {
+                    Image(systemName: "flame")
+                        .foregroundStyle(gasAccent)
+                    Text("Empfehlung")
+                    Spacer()
+                    Text(String(format: "%.0f-kW-Brennwerttherme", gasBoiler.suggestedKW))
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(gasAccent)
+                }
+                if gasBoiler.dhwGoverns {
+                    Text("Hier bestimmt die Warmwasser-Zapfleistung die Gerätegröße, nicht die Heizlast – fürs Heizen moduliert das Gerät weit herunter.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Gas-Brennwert (Alternative)")
+            } footer: {
+                Text("Ohne Sperrzeit-Faktor. Eine Kombitherme bedient nur eine Zapfstelle gleichzeitig – ab zwei Bädern Speicher wählen. Brennwertnutzen braucht Rücklauf unter ~55 °C, mit Fußbodenheizung ideal. Herstellerunterlagen bleiben maßgebend.")
             }
 
             Section {

@@ -36,6 +36,10 @@ public struct BuildingSettings: Codable, Hashable, Sendable {
     public var vdz: VdZInputs
     /// Eingaben für die überschlägige Pumpenauslegung.
     public var pump: PumpSizingInput
+    /// Gas-Alternative: Warmwasser über Speicher (true) oder im
+    /// Durchlaufprinzip als Kombitherme (false). Bestimmt, ob die Heizlast
+    /// oder die Zapf-Spitzenleistung die Gerätegröße diktiert.
+    public var gasWithStorage: Bool
 
     public init(dhwPersons: Int = 3, blockingHours: Double = 2,
                 flowTemp: Double = 55, returnTemp: Double = 45,
@@ -44,7 +48,8 @@ public struct BuildingSettings: Codable, Hashable, Sendable {
                 components: BuildingComponents = BuildingComponents(),
                 valveModelID: String? = nil,
                 vdz: VdZInputs = VdZInputs(),
-                pump: PumpSizingInput = PumpSizingInput()) {
+                pump: PumpSizingInput = PumpSizingInput(),
+                gasWithStorage: Bool = true) {
         self.dhwPersons = dhwPersons
         self.blockingHours = blockingHours
         self.flowTemp = flowTemp
@@ -57,12 +62,14 @@ public struct BuildingSettings: Codable, Hashable, Sendable {
         self.valveModelID = valveModelID
         self.vdz = vdz
         self.pump = pump
+        self.gasWithStorage = gasWithStorage
     }
 
     private enum CodingKeys: String, CodingKey {
         case dhwPersons, blockingHours, flowTemp, returnTemp
         case underfloorFlowTemp, underfloorReturnTemp
         case spreadK, simultaneity, components, valveModelID, vdz, pump
+        case gasWithStorage
     }
 
     public init(from decoder: Decoder) throws {
@@ -77,6 +84,7 @@ public struct BuildingSettings: Codable, Hashable, Sendable {
         self.simultaneity  = (try? c.decode(Double.self, forKey: .simultaneity)) ?? 0.8
         self.components    = (try? c.decode(BuildingComponents.self, forKey: .components)) ?? BuildingComponents()
         self.valveModelID  = try? c.decode(String.self, forKey: .valveModelID)
+        self.gasWithStorage = (try? c.decode(Bool.self, forKey: .gasWithStorage)) ?? true
         self.vdz           = (try? c.decode(VdZInputs.self, forKey: .vdz)) ?? VdZInputs()
         self.pump          = (try? c.decode(PumpSizingInput.self, forKey: .pump)) ?? PumpSizingInput()
     }
@@ -196,6 +204,72 @@ public enum HeatPumpSizing {
         return HeatPumpRecommendation(heatingLoadW: heatingLoadW, dhwW: dhw,
                                       blockingFactor: factor,
                                       requiredKW: requiredKW, suggestedKW: suggested)
+    }
+}
+
+// MARK: - Gas-Brennwert-Auslegung
+
+/// Empfehlung für ein Gas-Brennwertgerät als Alternative zur Wärmepumpe.
+public struct GasBoilerRecommendation: Sendable {
+    /// Gebäudeheizlast [W].
+    public var heatingLoadW: Double
+    /// Erforderliche Nennleistung [kW] in der gewählten Betriebsart.
+    public var requiredKW: Double
+    /// Nächste marktübliche Gerätegröße [kW].
+    public var suggestedKW: Double
+    /// true = die Warmwasser-Zapfleistung bestimmt die Größe, nicht die
+    /// Heizlast (der Normalfall bei Kombithermen im Bestand).
+    public var dhwGoverns: Bool
+    /// Empfohlenes Speichervolumen [l] bei Speicherbetrieb, sonst nil.
+    public var storageLiters: Double?
+}
+
+/// Gas wird ANDERS ausgelegt als eine Wärmepumpe: kein Sperrzeit-Faktor,
+/// und bei einer Kombitherme diktiert nicht die Heizlast die Gerätegröße,
+/// sondern die Kurzzeitleistung fürs Duschen im Durchlaufprinzip.
+/// Brennwertgeräte modulieren weit herunter, deshalb ist die dadurch
+/// „zu große" Nennleistung fürs Heizen unkritisch.
+public enum GasBoilerSizing {
+
+    /// Marktübliche Nennleistungen wandhängender Brennwertgeräte in kW.
+    public static let standardSizesKW: [Double] = [15, 20, 25, 30, 35]
+
+    /// Zapf-Spitzenleistung einer Kombitherme in kW: ~24 kW liefern gut
+    /// 11 l/min mit 30 K Aufheizung – eine komfortable Dusche, aber nur
+    /// EINE Zapfstelle gleichzeitig. Ab zwei Bädern gehört ein Speicher hin.
+    public static let dhwCombiKW: Double = 24
+
+    /// Speicher-Anhaltswert je Person in l (EFH-üblich 30–50 l/Person).
+    public static let storageLitersPerPerson: Double = 40
+    /// Kleinstes sinnvolles indirekt beheiztes Speichervolumen in l.
+    public static let minStorageLiters: Double = 120
+
+    public static func recommend(heatingLoadW: Double,
+                                 dhwPersons: Int,
+                                 withStorage: Bool) -> GasBoilerRecommendation {
+        let loadKW = max(heatingLoadW, 0) / 1000.0
+        let requiredKW: Double
+        let dhwGoverns: Bool
+        let storage: Double?
+        if withStorage {
+            // Speicherladung läuft mit Vorrangschaltung – das Gerät muss nur
+            // die Heizlast dauerhaft können, der Speicher puffert die Zapfung.
+            requiredKW = loadKW
+            dhwGoverns = false
+            storage = max(minStorageLiters,
+                          Double(max(0, dhwPersons)) * storageLitersPerPerson)
+        } else {
+            requiredKW = max(loadKW, dhwCombiKW)
+            dhwGoverns = dhwCombiKW > loadKW
+            storage = nil
+        }
+        let suggested = standardSizesKW.first { $0 >= requiredKW }
+            ?? (requiredKW / 5).rounded(.up) * 5
+        return GasBoilerRecommendation(heatingLoadW: heatingLoadW,
+                                       requiredKW: requiredKW,
+                                       suggestedKW: suggested,
+                                       dhwGoverns: dhwGoverns,
+                                       storageLiters: storage)
     }
 }
 

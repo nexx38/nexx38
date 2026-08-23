@@ -72,16 +72,38 @@ final class HeadingSampler {
         guard (fx * fx + fz * fz).squareRoot() > 0.5 else { return }
         let scanAngle = ScanHeading.scanAngleDegrees(dx: fx, dz: fz)
 
-        // Rückkamera-Richtung im Referenzrahmen: −Z-Achse des Geräts, d. h.
-        // minus dritte Spalte der Rotationsmatrix (Spalten = Geräteachsen im
-        // Referenzrahmen). Referenz: X = magnetisch Nord, Y = West, Z = oben.
+        // Rückkamera-Richtung im Referenzrahmen (X = magnetisch Nord,
+        // Y = West, Z = oben) = −Z-Achse des Geräts. Ob die Geräteachsen in
+        // CMRotationMatrix in den SPALTEN oder den ZEILEN stehen, ist in der
+        // Doku nicht eindeutig – deshalb SELBSTKALIBRIERUNG über die
+        // Schwerkraft: „oben" (Referenz-Z) muss im Gerätesystem gleich
+        // −gravity sein. Die Lesart, bei der das stimmt, ist die richtige.
         let m = dm.attitude.rotationMatrix
-        let north = -m.m13
-        let west  = -m.m23
-        let east  = -west
+        let g = dm.gravity                       // Gerätesystem, zeigt nach unten
+        let up = (x: -g.x, y: -g.y, z: -g.z)
+        let row3 = (x: m.m31, y: m.m32, z: m.m33)
+        let col3 = (x: m.m13, y: m.m23, z: m.m33)
+        let dotRow = up.x * row3.x + up.y * row3.y + up.z * row3.z
+        let dotCol = up.x * col3.x + up.y * col3.y + up.z * col3.z
+        // Liegt das Gerät flach, sind beide gleich – dann keine Aussage.
+        guard abs(dotRow - dotCol) > 0.5 else { return }
+
+        // Stimmt Referenz-Z mit der dritten ZEILE überein, stehen die
+        // Geräteachsen in den Spalten → Kamera „vorn" = −(dritte Spalte);
+        // sonst umgekehrt.
+        let forward: (x: Double, y: Double, z: Double) = dotRow > dotCol
+            ? (-m.m13, -m.m23, -m.m33)
+            : (-m.m31, -m.m32, -m.m33)
+        let north = forward.x
+        let east  = -forward.y
         guard (north * north + east * east).squareRoot() > 0.5 else { return }
         let bearing = ScanHeading.normalizedDegrees(atan2(east, north) * 180.0 / .pi)
 
         offsets.append(ScanHeading.normalizedDegrees(bearing - scanAngle))
+    }
+
+    deinit {
+        timer?.invalidate()
+        motion.stopDeviceMotionUpdates()
     }
 }

@@ -42,9 +42,9 @@ struct BuildingView: View {
     /// rote Funde? – damit niemand bei der Anlagenauslegung auf ungeprüften
     /// Räumen aufbaut.
     private struct RoomErrorCount: Identifiable {
+        let id: UUID          // Room.id – zwei gleichnamige Räume bleiben unterscheidbar
         let name: String
         let count: Int
-        var id: String { name }
     }
 
     private var roomsWithErrors: [RoomErrorCount] {
@@ -52,7 +52,7 @@ struct BuildingView: View {
             let demand = HeatingLoadCalculator().calculate(room).total > 0
             let errors = RoomAudit.findings(for: room, hasHeatingDemand: demand)
                 .filter { $0.severity == .fehler }.count
-            return errors > 0 ? RoomErrorCount(name: room.name, count: errors) : nil
+            return errors > 0 ? RoomErrorCount(id: room.id, name: room.name, count: errors) : nil
         }
     }
 

@@ -53,7 +53,7 @@ public enum RoomAudit {
 
     /// Alle Funde für einen Raum. `hasHeatingDemand` = Raum hat eine
     /// Heizlast > 0 (wird von außen gereicht, damit der Kern nicht rechnen
-    /// muss); `hasHeatingSurfaceCheck` schaltet die Heizflächen-Regel.
+    /// muss) und schaltet die Heizflächen-Regel.
     public static func findings(for room: Room,
                                 hasHeatingDemand: Bool = true) -> [AuditFinding] {
         var out: [AuditFinding] = []

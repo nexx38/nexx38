@@ -528,6 +528,41 @@ struct RoomEditView: View {
     }
 }
 
+/// Schnellwahl gängiger Verglasungen – setzt U- und g-Wert zusammen,
+/// damit „2-fach oder 3-fach?" nicht jedes Mal nachgeschlagen werden muss.
+/// Werte nach Bekanntmachung vom 08.10.2020 (Fenster-Baualtersklassen) bzw.
+/// Herstellerangaben für aktuelle 3-fach-Wärmeschutzverglasung.
+private enum GlazingPreset: CaseIterable {
+    case einfach, zweifachAlt, zweifachWaerme, dreifach
+
+    var label: String {
+        switch self {
+        case .einfach:        return "Einfachglas (U 5,0)"
+        case .zweifachAlt:    return "2-fach Isolierglas, alt (U 2,7)"
+        case .zweifachWaerme: return "2-fach Wärmeschutz (U 1,3)"
+        case .dreifach:       return "3-fach Wärmeschutz (U 0,95)"
+        }
+    }
+
+    var uValue: Double {
+        switch self {
+        case .einfach:        return 5.0
+        case .zweifachAlt:    return 2.7
+        case .zweifachWaerme: return 1.3
+        case .dreifach:       return 0.95
+        }
+    }
+
+    var gValue: Double {
+        switch self {
+        case .einfach:        return 0.87
+        case .zweifachAlt:    return 0.75
+        case .zweifachWaerme: return 0.6
+        case .dreifach:       return 0.5
+        }
+    }
+}
+
 private struct WindowEditor: View {
     @Binding var window: Window
 
@@ -548,6 +583,22 @@ private struct WindowEditor: View {
             HStack(spacing: 12) {
                 CompactField(label: "B", value: $window.width, unit: "m")
                 CompactField(label: "H", value: $window.height, unit: "m")
+            }
+            Menu {
+                ForEach(GlazingPreset.allCases, id: \.self) { preset in
+                    Button(preset.label) {
+                        window.uValue = preset.uValue
+                        window.gValue = preset.gValue
+                    }
+                }
+            } label: {
+                HStack {
+                    Text("Verglasung wählen")
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
             HStack(spacing: 12) {
                 CompactField(label: "g", value: $window.gValue, unit: "")

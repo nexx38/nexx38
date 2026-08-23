@@ -214,14 +214,24 @@ public struct GasBoilerRecommendation: Sendable {
     /// Gebäudeheizlast [W].
     public var heatingLoadW: Double
     /// Erforderliche Nennleistung [kW] in der gewählten Betriebsart.
+    /// ⚠️ Bei Kombithermen ist das die ZAPFLEISTUNG (Warmwasser), bei
+    /// Speicherbetrieb die HEIZLEISTUNG – Kombigeräte tragen beide Angaben
+    /// getrennt (z. B. „VCW 20/26" = 20 kW Heizen / 26 kW Warmwasser).
     public var requiredKW: Double
-    /// Nächste marktübliche Gerätegröße [kW].
+    /// Nächste marktübliche Gerätegröße [kW] („ab"-Wert, gleiche Lesart).
     public var suggestedKW: Double
     /// true = die Warmwasser-Zapfleistung bestimmt die Größe, nicht die
     /// Heizlast (der Normalfall bei Kombithermen im Bestand).
     public var dhwGoverns: Bool
     /// Empfohlenes Speichervolumen [l] bei Speicherbetrieb, sonst nil.
     public var storageLiters: Double?
+
+    /// Bis zu welcher Leistung [kW] das Gerät heruntermodulieren können
+    /// sollte, damit es in der Übergangszeit nicht taktet: Faustregel
+    /// Mindestleistung ≤ ~30 % der Norm-Heizlast (die meisten Heizstunden
+    /// liegen bei 20–50 % Teillast). Aktuelle Geräte mit Modulation 1:8
+    /// bis 1:13 schaffen das; ältere 1:4-Baureihen oft nicht.
+    public var modulationFloorKW: Double { max(heatingLoadW, 0) * 0.3 / 1000.0 }
 }
 
 /// Gas wird ANDERS ausgelegt als eine Wärmepumpe: kein Sperrzeit-Faktor,
@@ -232,7 +242,11 @@ public struct GasBoilerRecommendation: Sendable {
 public enum GasBoilerSizing {
 
     /// Marktübliche Nennleistungen wandhängender Brennwertgeräte in kW.
-    public static let standardSizesKW: [Double] = [15, 20, 25, 30, 35]
+    /// Die kleinen Stufen sind wichtig: reale Reihen beginnen bei 11 kW
+    /// (Vitodens 200-W: 11/19/25/32) bzw. 14 kW (Logamax GB182i:
+    /// 14/20/24/35) – ein saniertes EFH mit 6–9 kW Heizlast bekommt sonst
+    /// pauschal ein unnötig großes Gerät.
+    public static let standardSizesKW: [Double] = [11, 14, 20, 25, 30, 35]
 
     /// Zapf-Spitzenleistung einer Kombitherme in kW: ~24 kW liefern gut
     /// 11 l/min mit 30 K Aufheizung – eine komfortable Dusche, aber nur

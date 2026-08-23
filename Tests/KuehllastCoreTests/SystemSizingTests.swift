@@ -115,15 +115,27 @@ final class SystemSizingTests: XCTestCase {
     }
 
     /// Speicherbetrieb mit Vorrangschaltung: das Gerät muss nur die
-    /// Heizlast können – 9,4 kW → kleinste Marktgröße 15 kW; Speicher für
-    /// 4 Personen = 4 × 40 l = 160 l.
+    /// Heizlast können – 9,4 kW → kleinste passende Marktgröße 11 kW
+    /// (Vitodens-Reihe beginnt dort); Speicher für 4 Personen = 160 l.
     func testGasWithStorageUsesHeatingLoadAndSizesStorage() {
         let r = GasBoilerSizing.recommend(heatingLoadW: 9400, dhwPersons: 4,
                                           withStorage: true)
         XCTAssertEqual(r.requiredKW, 9.4, accuracy: 0.001)
-        XCTAssertEqual(r.suggestedKW, 15, accuracy: 0.001)
+        XCTAssertEqual(r.suggestedKW, 11, accuracy: 0.001)
         XCTAssertFalse(r.dhwGoverns)
         XCTAssertEqual(r.storageLiters ?? 0, 160, accuracy: 0.001)
+    }
+
+    /// Takt-Faustregel: Mindestleistung des Geräts soll ≤ 30 % der
+    /// Heizlast sein – bei 8 kW Heizlast also ≤ 2,4 kW. Negative Last
+    /// darf keinen negativen Grenzwert liefern.
+    func testGasModulationFloor() {
+        let r = GasBoilerSizing.recommend(heatingLoadW: 8000, dhwPersons: 3,
+                                          withStorage: true)
+        XCTAssertEqual(r.modulationFloorKW, 2.4, accuracy: 0.001)
+        let leer = GasBoilerSizing.recommend(heatingLoadW: -500, dhwPersons: 3,
+                                             withStorage: true)
+        XCTAssertEqual(leer.modulationFloorKW, 0, accuracy: 0.001)
     }
 
     /// Kleiner Haushalt: unter 3 Personen greift das Mindestvolumen 120 l –

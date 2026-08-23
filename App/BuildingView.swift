@@ -87,36 +87,64 @@ struct BuildingView: View {
             }
 
             Section {
-                Toggle("Warmwasser über Speicher", isOn: $store.building.gasWithStorage)
-                row("Heizlast Gebäude", String(format: "%.0f W", heatingTotal.rounded()))
-                if store.building.gasWithStorage {
-                    if let liters = gasBoiler.storageLiters {
-                        row("Speicher-Empfehlung",
-                            String(format: "≈ %.0f l (%d Pers.)", liters, store.building.dhwPersons))
-                    }
-                } else {
-                    row("Zapf-Spitzenlast (Dusche)",
-                        String(format: "%.0f kW", GasBoilerSizing.dhwCombiKW))
-                }
-                row("Erforderlich", String(format: "%.1f kW", gasBoiler.requiredKW))
-                HStack {
-                    Image(systemName: "flame")
-                        .foregroundStyle(gasAccent)
-                    Text("Empfehlung")
-                    Spacer()
-                    Text(String(format: "%.0f-kW-Brennwerttherme", gasBoiler.suggestedKW))
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(gasAccent)
-                }
-                if gasBoiler.dhwGoverns {
-                    Text("Hier bestimmt die Warmwasser-Zapfleistung die Gerätegröße, nicht die Heizlast – fürs Heizen moduliert das Gerät weit herunter.")
+                if heatingTotal <= 0 {
+                    Text("Erst Räume mit Heizlast erfassen – ohne Gebäudeheizlast keine Gerätempfehlung.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                } else {
+                    Toggle("Warmwasser über Speicher", isOn: $store.building.gasWithStorage)
+                    row("Heizlast Gebäude", String(format: "%.0f W", heatingTotal.rounded()))
+                    if store.building.gasWithStorage {
+                        if let liters = gasBoiler.storageLiters {
+                            row("Speicher-Empfehlung",
+                                String(format: "≈ %.0f l (%d Pers.)", liters, store.building.dhwPersons))
+                        }
+                    } else {
+                        row("Zapf-Spitzenlast (Dusche)",
+                            String(format: "%.0f kW", GasBoilerSizing.dhwCombiKW))
+                    }
+                    row("Modulation bis mind.", String(format: "≤ %.1f kW herunter", gasBoiler.modulationFloorKW))
+                    HStack {
+                        Image(systemName: "flame")
+                            .foregroundStyle(gasAccent)
+                        Text("Empfehlung")
+                        Spacer()
+                        // Kombigeräte tragen ZWEI Leistungen (Heizen/Warmwasser)
+                        // – die Empfehlung benennt ausdrücklich, welche gemeint
+                        // ist, sonst wird das falsche Gerät bestellt.
+                        Text(store.building.gasWithStorage
+                             ? String(format: "ab %.0f kW Heizleistung", gasBoiler.suggestedKW)
+                             : String(format: "Kombi ab %.0f kW Zapfleistung", gasBoiler.suggestedKW))
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(gasAccent)
+                    }
+                    if gasBoiler.dhwGoverns {
+                        Text("Hier bestimmt die Warmwasser-Zapfleistung die Gerätegröße, nicht die Heizlast – fürs Heizen moduliert das Gerät weit herunter.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    if store.building.returnTemp >= 55 {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                            Text(String(format: "Rücklauf %.0f °C liegt über dem Abgastaupunkt (~55 °C): praktisch kein Brennwertnutzen, das Gerät liefe wie ein Heizwertkessel. Rücklauf absenken – Heizkörper-Check nutzen.",
+                                        store.building.returnTemp))
+                                .font(.footnote)
+                        }
+                        .listRowBackground(Color.red.opacity(0.12))
+                    } else if store.building.returnTemp >= 50 {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            Text(String(format: "Rücklauf %.0f °C: Brennwertnutzen nur eingeschränkt – spürbar wird er erst unter ~50 °C, ideal sind 30–35 °C (Fußbodenheizung).",
+                                        store.building.returnTemp))
+                                .font(.footnote)
+                        }
+                        .listRowBackground(Color.orange.opacity(0.12))
+                    }
                 }
             } header: {
                 Text("Gas-Brennwert (Alternative)")
             } footer: {
-                Text("Ohne Sperrzeit-Faktor. Eine Kombitherme bedient nur eine Zapfstelle gleichzeitig – ab zwei Bädern Speicher wählen. Brennwertnutzen braucht Rücklauf unter ~55 °C, mit Fußbodenheizung ideal. Herstellerunterlagen bleiben maßgebend.")
+                Text("Ohne Sperrzeit-Faktor. Eine Kombitherme bedient nur eine Zapfstelle gleichzeitig – ab zwei Bädern Speicher wählen; bei Badewanne eine Speicherstufe größer, Mindest-Ladeleistung laut Speicherdatenblatt beachten. ⚠️ Vor Einbau einer neuen Gasheizung gilt die gesetzliche Beratungspflicht (GModG, früher § 71 GEG); kommunale Wärmeplanung prüfen – in ausgewiesenen Wärmenetz-Gebieten ist reines Erdgas ggf. unzulässig, steigende Biomethan-Pflichtanteile einplanen. Herstellerunterlagen bleiben maßgebend.")
             }
 
             Section {

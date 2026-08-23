@@ -358,12 +358,24 @@ struct BuildingView: View {
     }
 
     @State private var pdfDebounce: Task<Void, Never>?
+    @State private var manifoldURL: URL?
+    @State private var heatUpURL: URL?
 
     private func regeneratePDFs() {
         pdfURL = BuildingPDFReport.generate(rooms: store.currentRooms, settings: store.building,
                                             project: store.currentProject)
         vdzURL = VdZPDFReport.generate(rooms: store.currentRooms, settings: store.building,
                                        project: store.currentProject)
+        if store.currentRooms.contains(where: { !($0.underfloorLoops ?? []).isEmpty }) {
+            manifoldURL = ManifoldPlanPDF.generate(rooms: store.currentRooms,
+                                                   settings: store.building,
+                                                   project: store.currentProject)
+            heatUpURL = ScreedHeatUpPDF.generate(settings: store.building,
+                                                 project: store.currentProject)
+        } else {
+            manifoldURL = nil
+            heatUpURL = nil
+        }
     }
 
     // MARK: - Förderunterlagen (VdZ / BEG)
@@ -419,6 +431,20 @@ struct BuildingView: View {
             if let vdzURL {
                 ShareLink(item: vdzURL) {
                     Label("Abgleich-Unterlage teilen (PDF)", systemImage: "square.and.arrow.up")
+                }
+            }
+            // Baustellen-Dokumente der Fußbodenheizung – nur anbieten, wenn
+            // es überhaupt Heizkreise gibt.
+            if store.currentRooms.contains(where: { !($0.underfloorLoops ?? []).isEmpty }) {
+                if let manifoldURL {
+                    ShareLink(item: manifoldURL) {
+                        Label("Verteiler-Belegungsplan (PDF)", systemImage: "list.number")
+                    }
+                }
+                if let heatUpURL {
+                    ShareLink(item: heatUpURL) {
+                        Label("Aufheizprotokoll (PDF)", systemImage: "thermometer.sun")
+                    }
                 }
             }
         } header: {

@@ -23,18 +23,10 @@ struct RoomEditView: View {
         HeatingLoadCalculator().calculate(room)
     }
 
-    /// Warnhinweis: Scan-Vorgabe „alles Außenwand" wurde noch nicht korrigiert.
-    /// Ab 4 Wandstücken, alle außenliegend, und Wandfläche > 2× Grundfläche
-    /// ist das fast sicher ein unkorrigierter Scan (echte Räume mit lauter
-    /// Außenwänden sind frei stehende Einzelgebäude).
-    private var allWallsExternalWarning: Bool {
-        // Greift auch, wenn EINZELNE Innenwände schon erkannt sind (Feldtest
-        // Wohnzimmer: 17 von 18 außen → alte „alle außen"-Prüfung blieb stumm).
-        guard room.walls.count >= 4 else { return false }
-        let externalWalls = room.walls.filter(\.isExternal)
-        guard Double(externalWalls.count) >= Double(room.walls.count) * 0.8 else { return false }
-        let externalArea = externalWalls.reduce(0.0) { $0 + $1.area }
-        return externalArea > room.floorArea * 1.4
+    /// Automatische Prüfung (Regeln im Kern, siehe RoomAudit) – ersetzt die
+    /// frühere Einzel-Warnung „fast alle Wände außen" und bündelt alle Funde.
+    private var auditFindings: [AuditFinding] {
+        RoomAudit.findings(for: room, hasHeatingDemand: heatingResult.total > 0)
     }
 
     /// Binding auf die (optionale) Heizkörperliste – leer = Feld bleibt nil.
@@ -101,23 +93,45 @@ struct RoomEditView: View {
 
     var body: some View {
         Form {
+            Section {
+                let findings = auditFindings
+                if findings.isEmpty {
+                    Label("Keine Auffälligkeiten – Eingaben sind stimmig.", systemImage: "checkmark.seal.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(.green)
+                } else {
+                    ForEach(findings) { finding in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: finding.severity == .fehler
+                                      ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                                    .foregroundStyle(finding.severity == .fehler ? .red : .orange)
+                                Text(finding.message)
+                                    .font(.footnote)
+                            }
+                            if let label = finding.fixLabel {
+                                Button {
+                                    room = RoomAudit.apply(finding.fix, to: room)
+                                } label: {
+                                    Label(label, systemImage: "wand.and.stars")
+                                        .font(.footnote.weight(.medium))
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                        }
+                        .listRowBackground((finding.severity == .fehler ? Color.red : Color.orange).opacity(0.10))
+                    }
+                }
+            } header: {
+                Text("Automatische Prüfung")
+            } footer: {
+                Text("Prüft die Eingaben auf die typischen Scan-Fehler. Rote Funde beheben; orange Hinweise dürfen bewusst stehen bleiben.")
+            }
+
             Section("Raum") {
                 TextField("Name", text: $room.name)
                 LabeledStepper(label: "Fläche", value: $room.floorArea, unit: "m²", step: 0.5, range: 1...500)
                 LabeledStepper(label: "Höhe", value: $room.height, unit: "m", step: 0.05, range: 1.8...6)
-
-                let geometryNotes = Plausibility.geometryNotes(for: room)
-                if !geometryNotes.isEmpty {
-                    ForEach(geometryNotes, id: \.self) { note in
-                        HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: "ruler")
-                                .foregroundStyle(.orange)
-                            Text(note)
-                                .font(.footnote)
-                        }
-                    }
-                    .listRowBackground(Color.orange.opacity(0.12))
-                }
 
                 // Ohne diesen Knopf müsste man die Höhe bei jedem einzelnen
                 // Wandstück nachtragen – im Feldtest waren das 21 Stück.
@@ -301,15 +315,6 @@ struct RoomEditView: View {
                     } label: {
                         Label("Im Grundriss zuordnen", systemImage: "square.split.bottomrightquarter")
                     }
-                }
-                if allWallsExternalWarning {
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                        Text("Der Scan markiert (fast) alle Wände als Außenwand. Innenwände abwählen, sonst werden Heiz- und Kühllast deutlich überschätzt.")
-                            .font(.footnote)
-                    }
-                    .listRowBackground(Color.orange.opacity(0.12))
                 }
                 ForEach($room.walls) { $wall in
                     WallEditor(wall: $wall)
@@ -565,6 +570,14 @@ struct RoomEditView: View {
         }
         .navigationTitle(room.name)
         .navigationBarTitleDisplayMode(.inline)
+        // Automatik: Wer den Raum „Gäste-WC" oder „Küche" nennt, bekommt das
+        // passende Nutzungsprofil sofort – solange noch keins gesetzt ist.
+        // Im Feldtest musste das jedes Mal von Hand nachgetragen werden.
+        .onChange(of: room.name) { _, newName in
+            guard room.usageProfile == nil,
+                  let guess = UsageProfile.guessed(fromName: newName) else { return }
+            room = guess.applied(to: room)
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 ShareLink(item: RoomJSONExport.fileURL(for: room)) {

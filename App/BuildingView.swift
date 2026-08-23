@@ -38,8 +38,49 @@ struct BuildingView: View {
                               simultaneity: store.building.simultaneity)
     }
 
+    /// Gebäudeweite Prüfung: Baujahr-Klasse gesetzt? Welche Räume haben noch
+    /// rote Funde? – damit niemand bei der Anlagenauslegung auf ungeprüften
+    /// Räumen aufbaut.
+    private var roomsWithErrors: [(name: String, count: Int)] {
+        store.currentRooms.compactMap { room in
+            let demand = HeatingLoadCalculator().calculate(room).total > 0
+            let errors = RoomAudit.findings(for: room, hasHeatingDemand: demand)
+                .filter { $0.severity == .fehler }.count
+            return errors > 0 ? (room.name, errors) : nil
+        }
+    }
+
     var body: some View {
         Form {
+            Section {
+                if store.building.components.era == nil {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+                        Text("Baujahr-Klasse nicht gesetzt – Bauteilwerte stehen auf Neubau-Standard. Unten bei „Bauteile" wählen und auf alle Räume übertragen.")
+                            .font(.footnote)
+                    }
+                    .listRowBackground(Color.red.opacity(0.10))
+                }
+                if store.currentRooms.isEmpty {
+                    Text("Noch keine Räume im Projekt.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if roomsWithErrors.isEmpty {
+                    Label("Alle \(store.currentRooms.count) Räume ohne rote Funde.", systemImage: "checkmark.seal.fill")
+                        .font(.subheadline).foregroundStyle(.green)
+                } else {
+                    ForEach(roomsWithErrors, id: \.name) { item in
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            Text("\(item.name): \(item.count) Fehler in der Raumprüfung – Raum öffnen und beheben.")
+                                .font(.footnote)
+                        }
+                        .listRowBackground(Color.orange.opacity(0.10))
+                    }
+                }
+            } header: {
+                Text("Automatische Prüfung")
+            }
+
             Section {
                 Stepper(value: $store.building.dhwPersons, in: 0...12) {
                     Text("Personen (Warmwasser): \(store.building.dhwPersons)")

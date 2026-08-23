@@ -86,9 +86,9 @@ public enum RoomAudit {
             out.append(AuditFinding(
                 id: "usage-from-name",
                 severity: .hinweis,
-                message: "Nutzung nicht gesetzt – der Name deutet auf „\(guess.label)" "
+                message: "Nutzung nicht gesetzt – der Name deutet auf „\(guess.label)“ "
                        + String(format: "(Heizen %.0f °C / Kühlen %.0f °C).", guess.heatingIndoorTemp, guess.coolingIndoorTemp),
-                fixLabel: "Profil „\(guess.label)" übernehmen",
+                fixLabel: "Profil „\(guess.label)“ übernehmen",
                 fix: .applyUsage(guess)))
         }
 
@@ -137,7 +137,7 @@ public enum RoomAudit {
                     id: "hall-no-entrance",
                     severity: .hinweis,
                     message: "Flur/Diele ohne Tür nach außen – ist die Haustür als Zimmertür erfasst? "
-                           + "Dann bei der Tür „Führt nach außen" einschalten."))
+                           + "Dann bei der Tür „Führt nach außen“ einschalten."))
             }
         }
 

@@ -40,16 +40,20 @@ public struct Radiator: Codable, Hashable, Identifiable, Sendable {
     public var widthM: Double
     /// Bauhöhe in m.
     public var heightM: Double
+    /// Einbauort als Klartext („unter Fenster Süd 4,47 m"), für den
+    /// Monteur-Zettel. nil = nicht angegeben.
+    public var location: String?
 
     public init(id: UUID = UUID(), type: RadiatorType = .typ22,
-                widthM: Double, heightM: Double) {
+                widthM: Double, heightM: Double, location: String? = nil) {
         self.id = id
         self.type = type
         self.widthM = widthM
         self.heightM = heightM
+        self.location = location
     }
 
-    private enum CodingKeys: String, CodingKey { case id, type, widthM, heightM }
+    private enum CodingKeys: String, CodingKey { case id, type, widthM, heightM, location }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -57,6 +61,7 @@ public struct Radiator: Codable, Hashable, Identifiable, Sendable {
         self.type = (try? c.decode(RadiatorType.self, forKey: .type)) ?? .typ22
         self.widthM = try c.decode(Double.self, forKey: .widthM)
         self.heightM = try c.decode(Double.self, forKey: .heightM)
+        self.location = try? c.decode(String.self, forKey: .location)
     }
 
     /// Norm-Wärmeleistung bei 75/65/20 in W.
@@ -160,6 +165,147 @@ public enum RadiatorSizing {
         let count = max(2, Int((demandW / (perMeter * maxLengthM)).rounded(.up)))
         let lengthEach = gridLength(demandW / Double(count) / perMeter)
         return build(.typ33, length: lengthEach, count: count)
+    }
+}
+
+// MARK: - Heizkörper-Platzierung
+
+/// Ein Platzvorschlag: Heizkörper unter einem bestimmten Fenster – oder an
+/// der Außenwand, wenn kein Fenster Platz bietet (bodentiefe Verglasung).
+public struct RadiatorPlacement: Sendable, Identifiable {
+    public var id: String
+    /// Klartext-Ort für Monteur und Bericht, z. B. „unter Fenster Süd 1,50 m".
+    public var location: String
+    public var type: RadiatorType
+    public var widthM: Double
+    public var heightM: Double
+    /// Leistung dieses Körpers bei den Auslegungstemperaturen in W.
+    public var powerW: Double
+    /// Anteil der Raumheizlast, den dieser Platz tragen soll, in W.
+    public var targetW: Double
+    /// Hinweis, z. B. „reicht unter dem Fenster nicht – Rest an Außenwand".
+    public var note: String?
+
+    /// Fertiger Heizkörper für die Raumliste.
+    public var radiator: Radiator {
+        Radiator(type: type, widthM: widthM, heightM: heightM, location: location)
+    }
+}
+
+public struct RadiatorPlacementPlan: Sendable {
+    public var items: [RadiatorPlacement]
+    public var demandW: Double
+    /// Fenster ohne Platz darunter (bodentief) – zur Erklärung im UI.
+    public var floorToCeilingWindows: Int
+    public var totalPowerW: Double { items.reduce(0) { $0 + $1.powerW } }
+    public var coverage: Double { demandW > 0 ? totalPowerW / demandW : 1 }
+}
+
+/// Platziert Heizkörper nach der Monteur-Regel: unter jedes Fenster einen,
+/// Länge höchstens Fensterbreite, Höhe passend unter die Fensterbank
+/// (Brüstungshöhe kennt der Scan). Bodentiefe Elemente scheiden aus; was
+/// unter den Fenstern nicht unterkommt, wird als Zusatzkörper an der
+/// Außenwand ausgewiesen. Die Heizlast wird nach Fensterfläche verteilt –
+/// das größte Fenster hat den stärksten Kaltluftabfall.
+public enum RadiatorPlacementPlanner {
+
+    /// Marktübliche Bauhöhen in m.
+    public static let standardHeights: [Double] = [0.3, 0.4, 0.5, 0.6, 0.75, 0.9]
+    /// Luft unten (~10 cm) plus Luft zur Fensterbank (~5 cm).
+    public static let clearanceM: Double = 0.15
+    /// Brüstungshöhe, wenn der Scan keine liefert (manuell angelegt).
+    public static let defaultSillM: Double = 0.85
+
+    public static func plan(room: Room, demandW: Double,
+                            flow: Double, ret: Double, roomTemp: Double) -> RadiatorPlacementPlan? {
+        guard demandW > 0 else { return nil }
+
+        func perMeter(_ type: RadiatorType, height: Double) -> Double {
+            Radiator(type: type, widthM: 1, heightM: height)
+                .power(flow: flow, ret: ret, roomTemp: roomTemp)
+        }
+        func grid(_ raw: Double) -> Double {
+            max(RadiatorSizing.minLengthM, (raw / 0.1).rounded(.up) * 0.1)
+        }
+        func power(_ type: RadiatorType, _ w: Double, _ h: Double) -> Double {
+            Radiator(type: type, widthM: w, heightM: h).power(flow: flow, ret: ret, roomTemp: roomTemp)
+        }
+        guard perMeter(.typ33, height: 0.6) > 0 else { return nil }
+
+        // Kandidaten: Fenster mit Platz darunter.
+        struct Candidate { let index: Int; let window: Window; let height: Double; let maxLength: Double }
+        var candidates: [Candidate] = []
+        var floorToCeiling = 0
+        for (index, window) in room.windows.enumerated() {
+            let sill = window.sillHeight ?? defaultSillM
+            let usable = sill - clearanceM
+            guard let height = standardHeights.last(where: { $0 <= usable }) else {
+                floorToCeiling += 1
+                continue
+            }
+            let maxLength = max(RadiatorSizing.minLengthM, (window.width * 10).rounded(.down) / 10)
+            candidates.append(Candidate(index: index, window: window, height: height, maxLength: maxLength))
+        }
+
+        var items: [RadiatorPlacement] = []
+        var leftover = 0.0
+
+        if candidates.isEmpty {
+            leftover = demandW
+        } else {
+            let totalArea = candidates.reduce(0.0) { $0 + $1.window.area }
+            for c in candidates {
+                let share = totalArea > 0 ? c.window.area / totalArea : 1.0 / Double(candidates.count)
+                let target = demandW * share
+                let location = String(format: "unter Fenster %@ %.2f m", c.window.orientation.label, c.window.width)
+                var placed: RadiatorPlacement?
+                for type in RadiatorSizing.ladder {
+                    let pm = perMeter(type, height: c.height)
+                    guard pm > 0 else { continue }
+                    let length = grid(target / pm)
+                    if length <= c.maxLength {
+                        placed = RadiatorPlacement(id: "window-\(c.index)", location: location,
+                                                   type: type, widthM: length, heightM: c.height,
+                                                   powerW: power(type, length, c.height),
+                                                   targetW: target, note: nil)
+                        break
+                    }
+                }
+                if let placed {
+                    items.append(placed)
+                } else {
+                    // Selbst Typ 33 in voller Fensterbreite reicht nicht – so viel
+                    // wie möglich unters Fenster, Rest wird Zusatzkörper.
+                    let p = power(.typ33, c.maxLength, c.height)
+                    items.append(RadiatorPlacement(
+                        id: "window-\(c.index)", location: location,
+                        type: .typ33, widthM: c.maxLength, heightM: c.height,
+                        powerW: p, targetW: target,
+                        note: String(format: "deckt nur %.0f %% des Anteils – Rest als Zusatzkörper", p / target * 100)))
+                    leftover += max(0, target - p)
+                }
+            }
+        }
+
+        // Rest (oder alles, wenn kein Fenster Platz bot) an die Außenwand.
+        if leftover > max(50, demandW * 0.05),
+           let extra = RadiatorSizing.suggest(demandW: leftover, flow: flow, ret: ret, roomTemp: roomTemp) {
+            let where_ = floorToCeiling > 0 && candidates.isEmpty
+                ? "an der Außenwand neben der bodentiefen Verglasung"
+                : "zusätzlich an der Außenwand"
+            for n in 0..<extra.count {
+                items.append(RadiatorPlacement(
+                    id: "wall-\(n)", location: where_,
+                    type: extra.type, widthM: extra.widthM, heightM: extra.heightM,
+                    powerW: extra.powerPerRadiatorW,
+                    targetW: leftover / Double(extra.count),
+                    note: candidates.isEmpty && floorToCeiling > 0
+                        ? "Bodentiefe Fenster lassen keinen Platz darunter" : nil))
+            }
+        }
+
+        return RadiatorPlacementPlan(items: items, demandW: demandW,
+                                     floorToCeilingWindows: floorToCeiling)
     }
 }
 

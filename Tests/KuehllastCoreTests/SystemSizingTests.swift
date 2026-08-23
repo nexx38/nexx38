@@ -142,6 +142,96 @@ final class SystemSizingTests: XCTestCase {
         XCTAssertNil(RadiatorSizing.suggest(demandW: 800, flow: 24, ret: 20, roomTemp: 24))
     }
 
+    // MARK: - Heizkörper-Platzierung
+
+    private func roomWithWindows(_ windows: [Window]) -> Room {
+        Room(name: "Test", floorArea: 20, height: 2.6,
+             walls: [Wall(width: 5, height: 2.6, isExternal: true)],
+             windows: windows)
+    }
+
+    /// Fenster 1,50 m breit, Brüstung 0,90 → Bauhöhe 0,75 (0,90 − 0,15).
+    /// 800 W: Typ 11 bräuchte 2,0 m, Typ 21 1,6 m (beides > 1,5 m Fenster),
+    /// Typ 22 kommt mit 1,3 m aus → 853 W.
+    func testPlacementUnderWindowPicksFittingType() throws {
+        var w = Window(width: 1.5, height: 1.3, orientation: .sued)
+        w.sillHeight = 0.9
+        let plan = try XCTUnwrap(RadiatorPlacementPlanner.plan(
+            room: roomWithWindows([w]), demandW: 800, flow: 55, ret: 45, roomTemp: 20))
+        XCTAssertEqual(plan.items.count, 1)
+        let item = plan.items[0]
+        XCTAssertEqual(item.type, .typ22)
+        XCTAssertEqual(item.widthM, 1.3, accuracy: 0.001)
+        XCTAssertEqual(item.heightM, 0.75, accuracy: 0.001)
+        XCTAssertEqual(item.powerW, 853.2, accuracy: 1)
+        XCTAssertTrue(item.location.contains("unter Fenster Süd"))
+        XCTAssertGreaterThanOrEqual(plan.coverage, 1.0)
+    }
+
+    /// Bodentiefes Fenster (Brüstung 0): kein Platz darunter → Körper an
+    /// der Außenwand, und die Erklärung steht dran.
+    func testPlacementFallsBackToWallForFloorToCeilingGlass() throws {
+        var w = Window(width: 4.47, height: 2.2, orientation: .sued)
+        w.sillHeight = 0.0
+        let plan = try XCTUnwrap(RadiatorPlacementPlanner.plan(
+            room: roomWithWindows([w]), demandW: 1000, flow: 55, ret: 45, roomTemp: 20))
+        XCTAssertEqual(plan.floorToCeilingWindows, 1)
+        XCTAssertEqual(plan.items.count, 1)
+        XCTAssertTrue(plan.items[0].location.contains("Außenwand"))
+        XCTAssertEqual(plan.items[0].type, .typ22)
+        XCTAssertEqual(plan.items[0].widthM, 2.0, accuracy: 0.001)
+        XCTAssertGreaterThanOrEqual(plan.coverage, 1.0)
+    }
+
+    /// Zwei Fenster: Last nach Fensterfläche verteilt (1,95 m² : 1,2 m²),
+    /// jedes bekommt seinen eigenen Körper, zusammen ≥ Bedarf.
+    func testPlacementSplitsDemandByWindowArea() throws {
+        var a = Window(width: 1.5, height: 1.3, orientation: .sued); a.sillHeight = 0.9
+        var b = Window(width: 1.0, height: 1.2, orientation: .west); b.sillHeight = 0.9
+        let plan = try XCTUnwrap(RadiatorPlacementPlanner.plan(
+            room: roomWithWindows([a, b]), demandW: 1000, flow: 55, ret: 45, roomTemp: 20))
+        XCTAssertEqual(plan.items.count, 2)
+        XCTAssertEqual(plan.items[0].targetW, 1000 * 1.95 / 3.15, accuracy: 0.5)
+        XCTAssertEqual(plan.items[0].type, .typ21)
+        XCTAssertEqual(plan.items[0].widthM, 1.2, accuracy: 0.001)
+        XCTAssertEqual(plan.items[1].type, .typ11)
+        XCTAssertEqual(plan.items[1].widthM, 1.0, accuracy: 0.001)
+        XCTAssertLessThanOrEqual(plan.items[1].widthM, 1.0, "nicht breiter als das Fenster")
+        XCTAssertGreaterThanOrEqual(plan.coverage, 1.0)
+    }
+
+    /// Schmales Fenster (0,6 m) mit großer Last: selbst Typ 33 deckt unter dem
+    /// Fenster nur 544 W → Hinweis + Zusatzkörper an der Außenwand, bis der
+    /// Bedarf gedeckt ist.
+    func testPlacementAddsExtraRadiatorWhenWindowTooSmall() throws {
+        var w = Window(width: 0.6, height: 1.0, orientation: .nord); w.sillHeight = 0.9
+        let plan = try XCTUnwrap(RadiatorPlacementPlanner.plan(
+            room: roomWithWindows([w]), demandW: 2000, flow: 55, ret: 45, roomTemp: 20))
+        XCTAssertEqual(plan.items[0].type, .typ33)
+        XCTAssertEqual(plan.items[0].widthM, 0.6, accuracy: 0.001)
+        XCTAssertNotNil(plan.items[0].note)
+        XCTAssertEqual(plan.items.count, 3, "Fensterkörper + 2 Zusatzkörper")
+        XCTAssertTrue(plan.items[1].location.contains("zusätzlich"))
+        XCTAssertGreaterThanOrEqual(plan.coverage, 1.0)
+    }
+
+    func testPlacementNilWithoutDemand() {
+        XCTAssertNil(RadiatorPlacementPlanner.plan(room: roomWithWindows([]), demandW: 0,
+                                                   flow: 55, ret: 45, roomTemp: 20))
+    }
+
+    /// Der neue Einbauort überlebt Codable – und alte Dateien ohne das Feld
+    /// laden weiterhin.
+    func testRadiatorLocationCodable() throws {
+        let r = Radiator(type: .typ22, widthM: 1.3, heightM: 0.75, location: "unter Fenster Süd 1,50 m")
+        let data = try JSONEncoder().encode(r)
+        let back = try JSONDecoder().decode(Radiator.self, from: data)
+        XCTAssertEqual(back.location, "unter Fenster Süd 1,50 m")
+        let old = try JSONDecoder().decode(Radiator.self, from:
+            #"{"type":"typ22","widthM":1.0,"heightM":0.6}"#.data(using: .utf8)!)
+        XCTAssertNil(old.location)
+    }
+
     // MARK: - Gas-Brennwert
 
     /// Kombitherme im sanierten Altbau: 8 kW Heizlast, aber die Dusche

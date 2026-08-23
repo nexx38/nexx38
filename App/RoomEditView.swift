@@ -45,20 +45,21 @@ struct RoomEditView: View {
         )
     }
 
-    /// Heizkörper-Vorschlag für Räume OHNE erfasste Heizkörper: Typ und
-    /// Baugröße, die die Raumheizlast bei den Gebäude-Temperaturen decken.
-    private var radiatorSuggestion: RadiatorSuggestion? {
+    /// Heizkörper-Vorschlag MIT PLATZ für Räume ohne erfasste Heizkörper:
+    /// unter jedes Fenster einen (Länge ≤ Fensterbreite, Höhe unter die
+    /// Fensterbank), Rest an der Außenwand – Typ und Baugröße so, dass die
+    /// Raumheizlast bei den Gebäude-Temperaturen gedeckt ist.
+    private var radiatorPlan: RadiatorPlacementPlan? {
         guard radiatorsBinding.wrappedValue.isEmpty else { return nil }
-        return RadiatorSizing.suggest(demandW: heatingResult.total,
-                                      flow: store.building.flowTemp,
-                                      ret: store.building.returnTemp,
-                                      roomTemp: room.heating?.indoorTemperature ?? 20)
+        return RadiatorPlacementPlanner.plan(room: room, demandW: heatingResult.total,
+                                             flow: store.building.flowTemp,
+                                             ret: store.building.returnTemp,
+                                             roomTemp: room.heating?.indoorTemperature ?? 20)
     }
 
-    private func radiatorSuggestionLabel(_ s: RadiatorSuggestion) -> String {
-        let size = String(format: "%.0f × %.0f cm", s.widthM * 100, s.heightM * 100)
-        let prefix = s.count > 1 ? "\(s.count) × " : ""
-        return "Vorschlag: \(prefix)\(s.type.label), \(size) (deckt \(Int(s.totalPowerW)) W)"
+    private func placementLabel(_ p: RadiatorPlacement) -> String {
+        String(format: "%@: %@, %.0f × %.0f cm (%.0f W)",
+               p.location, p.type.label, p.widthM * 100, p.heightM * 100, p.powerW)
     }
 
     /// Richtwert, in wie viele gleich große Kreise dieser Raum aufgeteilt
@@ -339,15 +340,36 @@ struct RoomEditView: View {
                                    roomTemp: room.heating?.indoorTemperature ?? 20)
                 }
                 .onDelete { radiatorsBinding.wrappedValue.remove(atOffsets: $0) }
-                if let suggestion = radiatorSuggestion {
-                    Button {
-                        radiatorsBinding.wrappedValue = (0..<suggestion.count).map { _ in
-                            Radiator(type: suggestion.type,
-                                     widthM: suggestion.widthM,
-                                     heightM: suggestion.heightM)
+                if let plan = radiatorPlan, !plan.items.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Vorschlag (Platz + Größe):")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        ForEach(plan.items) { item in
+                            HStack(alignment: .top, spacing: 6) {
+                                Image(systemName: "mappin.and.ellipse")
+                                    .font(.caption)
+                                    .foregroundStyle(Color(red: 0.9, green: 0.4, blue: 0.1))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(placementLabel(item)).font(.footnote)
+                                    if let note = item.note {
+                                        Text(note).font(.caption2).foregroundStyle(.orange)
+                                    }
+                                }
+                            }
                         }
+                        if plan.floorToCeilingWindows > 0 {
+                            Text("\(plan.floorToCeilingWindows) bodentiefe Glasfläche(n) ohne Platz darunter.")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                    Button {
+                        radiatorsBinding.wrappedValue = plan.items.map(\.radiator)
                     } label: {
-                        Label(radiatorSuggestionLabel(suggestion), systemImage: "wand.and.stars")
+                        Label(String(format: "Vorschlag übernehmen (%d Heizkörper, deckt %.0f %%)",
+                                     plan.items.count, plan.coverage * 100),
+                              systemImage: "wand.and.stars")
                     }
                 }
                 Button {
@@ -739,6 +761,16 @@ private struct RadiatorEditor: View {
                 Text(String(format: "Norm %.0f W", radiator.normPower))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 6) {
+                Image(systemName: "mappin.and.ellipse")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextField("Einbauort (z. B. unter Fenster Süd)",
+                          text: Binding(
+                              get: { radiator.location ?? "" },
+                              set: { radiator.location = $0.isEmpty ? nil : $0 }))
+                    .font(.caption)
             }
         }
         .padding(.vertical, 4)

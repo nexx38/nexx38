@@ -13,10 +13,11 @@ import KuehllastCore
 /// nur dort ist sie von der CI testbar. Diese Datei zeichnet nur noch.
 struct Room3DScreen: View {
     @Binding var room: Room
+    @State private var selectedOpening: OpeningSelection3D?
 
     var body: some View {
         VStack(spacing: 8) {
-            Room3DView(room: $room)
+            Room3DView(room: $room, onOpeningTap: { selectedOpening = $0 })
                 // Raumname/Fläche als SwiftUI-Schild statt als SCNText: Material
                 // und .primary passen sich hell/dunkel automatisch an und bleiben
                 // aus jedem Blickwinkel lesbar – 3D-Text kippt beim Drehen weg.
@@ -24,9 +25,11 @@ struct Room3DScreen: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16))
                 .padding(.horizontal)
 
-            Text("Ziehen dreht · Kneifen zoomt · Wand antippen = Außenwand ↔ innen")
+            Text("Ziehen dreht · Kneifen zoomt · Wand antippen = außen ↔ innen · Glas antippen = Verglasung wählen")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal)
 
             HStack(spacing: 14) {
                 legend(.orange, "außen")
@@ -39,6 +42,46 @@ struct Room3DScreen: View {
         }
         .navigationTitle("3D-Ansicht")
         .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(dialogTitle(for: selectedOpening),
+                            isPresented: Binding(
+                                get: { selectedOpening != nil },
+                                set: { if !$0 { selectedOpening = nil } }),
+                            titleVisibility: .visible,
+                            presenting: selectedOpening) { selection in
+            ForEach(GlazingPreset.allCases, id: \.self) { preset in
+                Button(preset.label) { apply(preset, to: selection) }
+            }
+        }
+    }
+
+    /// Zeigt beim Antippen, WELCHES Glas gemeint ist (Maße + aktueller
+    /// U-Wert) – bei mehreren Fenstern sonst nicht unterscheidbar.
+    private func dialogTitle(for selection: OpeningSelection3D?) -> String {
+        switch selection {
+        case .window(let i) where room.windows.indices.contains(i):
+            let w = room.windows[i]
+            return String(format: "Fenster %.2f × %.2f m · bisher U %.2f – Verglasung wählen:",
+                          w.width, w.height, w.uValue)
+        case .door(let i) where room.doors.indices.contains(i):
+            let d = room.doors[i]
+            return String(format: "Glastür %.2f × %.2f m · bisher U %.2f – Verglasung wählen:",
+                          d.width, d.height, d.uValue)
+        default:
+            return "Verglasung wählen"
+        }
+    }
+
+    private func apply(_ preset: GlazingPreset, to selection: OpeningSelection3D) {
+        switch selection {
+        case .window(let i) where room.windows.indices.contains(i):
+            room.windows[i].uValue = preset.uValue
+            room.windows[i].gValue = preset.gValue
+        case .door(let i) where room.doors.indices.contains(i):
+            room.doors[i].uValue = preset.uValue
+            room.doors[i].gValue = preset.gValue
+        default:
+            break
+        }
     }
 
     private var roomBadge: some View {
@@ -97,8 +140,23 @@ private struct WallPlan {
 
 // MARK: - SceneKit-Ansicht
 
+/// Was im 3D angetippt wurde: ein Fenster oder eine (verglaste) Tür.
+/// `id` macht die Auswahl für `confirmationDialog(presenting:)` eindeutig.
+enum OpeningSelection3D: Identifiable {
+    case window(Int)
+    case door(Int)
+
+    var id: String {
+        switch self {
+        case .window(let i): return "window-\(i)"
+        case .door(let i):   return "door-\(i)"
+        }
+    }
+}
+
 struct Room3DView: UIViewRepresentable {
     @Binding var room: Room
+    var onOpeningTap: (OpeningSelection3D) -> Void = { _ in }
 
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView()
@@ -119,25 +177,58 @@ struct Room3DView: UIViewRepresentable {
 
     func updateUIView(_ view: SCNView, context: Context) {
         context.coordinator.room = $room
+        context.coordinator.onOpeningTap = onOpeningTap
         Self.applyWallColors(scene: view.scene, room: room)
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(room: $room) }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(room: $room, onOpeningTap: onOpeningTap)
+    }
 
     final class Coordinator: NSObject {
         var room: Binding<Room>
+        var onOpeningTap: (OpeningSelection3D) -> Void
         weak var view: SCNView?
 
-        init(room: Binding<Room>) { self.room = room }
+        init(room: Binding<Room>, onOpeningTap: @escaping (OpeningSelection3D) -> Void) {
+            self.room = room
+            self.onOpeningTap = onOpeningTap
+        }
 
         @objc func handleTap(_ gesture: UITapGestureRecognizer) {
             guard let view else { return }
             let point = gesture.location(in: view)
             let hits = view.hitTest(point, options: nil)
 
-            // Alle Treffer durchgehen und am Knoten hochlaufen: so schaltet auch
-            // ein Tipp auf eine Fensterscheibe die Wand dahinter um, statt ins
-            // Leere zu greifen.
+            // 1. Durchgang: Fenster und GLASTÜREN haben Vorrang – wer aufs
+            // Glas tippt, meint das Glas, nicht die Wand dahinter.
+            // Massive Türen fallen durch (2. Durchgang), damit der bisherige
+            // Griff „durch die Tür auf die Wand" erhalten bleibt.
+            for hit in hits {
+                var candidate: SCNNode? = hit.node
+                while let node = candidate {
+                    if let name = node.name {
+                        if name.hasPrefix("window-"),
+                           let index = Int(name.dropFirst(7)),
+                           room.wrappedValue.windows.indices.contains(index) {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            onOpeningTap(.window(index))
+                            return
+                        }
+                        if name.hasPrefix("door-"),
+                           let index = Int(name.dropFirst(5)),
+                           room.wrappedValue.doors.indices.contains(index),
+                           room.wrappedValue.doors[index].isGlazed {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            onOpeningTap(.door(index))
+                            return
+                        }
+                    }
+                    candidate = node.parent
+                }
+            }
+
+            // 2. Durchgang: Wände – Tippen schaltet außen ↔ innen um.
             for hit in hits {
                 var candidate: SCNNode? = hit.node
                 while let node = candidate {
@@ -303,7 +394,7 @@ struct Room3DView: UIViewRepresentable {
         }
 
         // --- Fenster ---
-        for window in room.windows {
+        for (index, window) in room.windows.enumerated() {
             guard let position = window.position else { continue }
             let recessed = openingsWithHole.contains(window.id)
             let node = makePaneNode(position: position,
@@ -314,11 +405,12 @@ struct Room3DView: UIViewRepresentable {
                                     material: makeMaterial(
                                         UIColor.systemBlue.withAlphaComponent(0.7)))
             node.renderingOrder = 10
+            node.name = "window-\(index)"
             scene.rootNode.addChildNode(node)
         }
 
         // --- Türen ---
-        for door in room.doors {
+        for (index, door) in room.doors.enumerated() {
             guard let position = door.position else { continue }
             let color = door.isGlazed
                 ? UIColor.systemTeal.withAlphaComponent(0.7)
@@ -331,6 +423,7 @@ struct Room3DView: UIViewRepresentable {
                                     recessed: recessed,
                                     material: makeMaterial(color))
             if door.isGlazed { node.renderingOrder = 10 }
+            node.name = "door-\(index)"
             scene.rootNode.addChildNode(node)
         }
 

@@ -567,41 +567,6 @@ struct RoomEditView: View {
     }
 }
 
-/// Schnellwahl gängiger Verglasungen – setzt U- und g-Wert zusammen,
-/// damit „2-fach oder 3-fach?" nicht jedes Mal nachgeschlagen werden muss.
-/// Werte nach Bekanntmachung vom 08.10.2020 (Fenster-Baualtersklassen) bzw.
-/// Herstellerangaben für aktuelle 3-fach-Wärmeschutzverglasung.
-private enum GlazingPreset: CaseIterable {
-    case einfach, zweifachAlt, zweifachWaerme, dreifach
-
-    var label: String {
-        switch self {
-        case .einfach:        return "Einfachglas (U 5,0)"
-        case .zweifachAlt:    return "2-fach Isolierglas, alt (U 2,7)"
-        case .zweifachWaerme: return "2-fach Wärmeschutz (U 1,3)"
-        case .dreifach:       return "3-fach Wärmeschutz (U 0,95)"
-        }
-    }
-
-    var uValue: Double {
-        switch self {
-        case .einfach:        return 5.0
-        case .zweifachAlt:    return 2.7
-        case .zweifachWaerme: return 1.3
-        case .dreifach:       return 0.95
-        }
-    }
-
-    var gValue: Double {
-        switch self {
-        case .einfach:        return 0.87
-        case .zweifachAlt:    return 0.75
-        case .zweifachWaerme: return 0.6
-        case .dreifach:       return 0.5
-        }
-    }
-}
-
 private struct WindowEditor: View {
     @Binding var window: Window
 

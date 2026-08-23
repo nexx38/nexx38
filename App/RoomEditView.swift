@@ -28,9 +28,13 @@ struct RoomEditView: View {
     /// ist das fast sicher ein unkorrigierter Scan (echte Räume mit lauter
     /// Außenwänden sind frei stehende Einzelgebäude).
     private var allWallsExternalWarning: Bool {
-        guard room.walls.count >= 4, room.walls.allSatisfy({ $0.isExternal }) else { return false }
-        let wallArea = room.walls.reduce(0.0) { $0 + $1.area }
-        return wallArea > room.floorArea * 2
+        // Greift auch, wenn EINZELNE Innenwände schon erkannt sind (Feldtest
+        // Wohnzimmer: 17 von 18 außen → alte „alle außen"-Prüfung blieb stumm).
+        guard room.walls.count >= 4 else { return false }
+        let externalWalls = room.walls.filter(\.isExternal)
+        guard Double(externalWalls.count) >= Double(room.walls.count) * 0.8 else { return false }
+        let externalArea = externalWalls.reduce(0.0) { $0 + $1.area }
+        return externalArea > room.floorArea * 1.4
     }
 
     /// Binding auf die (optionale) Heizkörperliste – leer = Feld bleibt nil.
@@ -277,7 +281,7 @@ struct RoomEditView: View {
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
-                        Text("Der Scan markiert ALLE Wände als Außenwand. Innenwände abwählen, sonst werden Heiz- und Kühllast deutlich überschätzt.")
+                        Text("Der Scan markiert (fast) alle Wände als Außenwand. Innenwände abwählen, sonst werden Heiz- und Kühllast deutlich überschätzt.")
                             .font(.footnote)
                     }
                     .listRowBackground(Color.orange.opacity(0.12))

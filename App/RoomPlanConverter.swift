@@ -35,7 +35,7 @@ enum RoomPlanConverter {
                  position: endpoints(of: surface))
         }
 
-        let doors = captured.doors.map { surface -> Door in
+        let doorLeaves = captured.doors.map { surface -> Door in
             let width = Double(surface.dimensions.x)
             // Breite „Türen" sind fast immer Schiebefenster/Terrassentüren →
             // als verglast + außenliegend vorbelegen (im Editor korrigierbar).
@@ -47,6 +47,19 @@ enum RoomPlanConverter {
             door.position = endpoints(of: surface)
             return door
         }
+
+        // Offene Durchgänge (Türöffnung ohne Türblatt) meldet RoomPlan als
+        // „opening", nicht als Tür — bisher gingen sie verloren (Feldtest Küche).
+        // Als Innentür übernehmen: thermisch neutral, aber in Liste + 3D sichtbar.
+        let passages = captured.openings.map { surface -> Door in
+            var door = Door(width: Double(surface.dimensions.x),
+                            height: Double(surface.dimensions.y),
+                            isExternal: false,
+                            isGlazed: false)
+            door.position = endpoints(of: surface)
+            return door
+        }
+        let doors = doorLeaves + passages
 
         let windows = captured.windows.map { surface -> Window in
             var window = Window(width: Double(surface.dimensions.x),

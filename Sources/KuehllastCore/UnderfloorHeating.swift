@@ -439,6 +439,23 @@ public struct UnderfloorCheckResult: Sendable {
 /// Heizkörper-Check und beim hydraulischen Abgleich in dieser App.
 public enum UnderfloorHeating {
 
+    /// Wie viele gleich große Kreise braucht ein Raum, damit keiner die
+    /// empfohlene Höchstlänge des Rohrs überschreitet? Reiner Flächen-/
+    /// Längenrichtwert für den ersten Vorschlag – der Monteur legt die
+    /// tatsächliche Aufteilung nach Grundriss und Möbelzonen fest.
+    ///
+    /// area/N ≤ (maxLength − connection) × spacing  ⇔  N ≥ area / ((maxLength − connection) × spacing)
+    public static func suggestedLoopCount(areaSqm: Double,
+                                          spacing: PipeSpacing,
+                                          pipe: PipeType,
+                                          connectionLengthM: Double = 5) -> Int {
+        guard areaSqm > 0 else { return 1 }
+        let usableLength = pipe.recommendedMaxLengthM - max(connectionLengthM, 0)
+        guard usableLength > 0 else { return 1 }
+        let maxAreaPerLoop = usableLength * spacing.spacingM
+        return max(1, Int((areaSqm / maxAreaPerLoop).rounded(.up)))
+    }
+
     /// Faktor der Basiskennlinie nach DIN EN 1264 (Wärmeabgabe des Bodens
     /// an den Raum, Strahlung + Konvektion zusammengefasst).
     public static let basicCurveFactor: Double = 8.92

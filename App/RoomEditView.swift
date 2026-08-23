@@ -53,6 +53,15 @@ struct RoomEditView: View {
         )
     }
 
+    /// Richtwert, in wie viele gleich große Kreise dieser Raum aufgeteilt
+    /// werden sollte, damit keiner die Rohr-Höchstlänge reißt (Standard-
+    /// Verlegeabstand VA15 / Rohr 16×2 – der Monteur kann beides je Kreis
+    /// noch ändern, das hier ist nur der erste Vorschlag).
+    private var suggestedLoopCount: Int {
+        UnderfloorHeating.suggestedLoopCount(areaSqm: room.floorArea,
+                                             spacing: .va15, pipe: .pex16x2)
+    }
+
     /// Fußbodenheizungs-Check bei der Gebäude-Vorlauftemperatur des Fußbodens.
     private var underfloorCheck: UnderfloorCheckResult? {
         guard let loops = room.underfloorLoops, !loops.isEmpty else { return nil }
@@ -336,6 +345,21 @@ struct RoomEditView: View {
                     UnderfloorLoopEditor(loop: $loop)
                 }
                 .onDelete { loopsBinding.wrappedValue.remove(atOffsets: $0) }
+                if loopsBinding.wrappedValue.isEmpty && room.floorArea > 0 {
+                    Button {
+                        let count = suggestedLoopCount
+                        let areaPerLoop = room.floorArea / Double(count)
+                        loopsBinding.wrappedValue = (1...count).map { number in
+                            UnderfloorLoop(roomID: room.id, name: "HK \(number)",
+                                           areaSqm: areaPerLoop)
+                        }
+                    } label: {
+                        Label(suggestedLoopCount == 1
+                              ? "1 Heizkreis vorschlagen (\(String(format: "%.1f", room.floorArea)) m²)"
+                              : "\(suggestedLoopCount) Heizkreise vorschlagen (je \(String(format: "%.1f", room.floorArea / Double(suggestedLoopCount))) m²)",
+                              systemImage: "wand.and.stars")
+                    }
+                }
                 Button {
                     let number = loopsBinding.wrappedValue.count + 1
                     loopsBinding.wrappedValue.append(
@@ -384,7 +408,7 @@ struct RoomEditView: View {
             } header: {
                 Text("Fußbodenheizung")
             } footer: {
-                Text("Kurzverfahren angelehnt an DIN EN 1264. Die erforderliche Vorlauftemperatur ist bei Wärmepumpen die wichtigste Zahl – je niedriger, desto besser die Arbeitszahl. Herstellerauslegung bleibt maßgebend.")
+                Text("Kurzverfahren angelehnt an DIN EN 1264. Die erforderliche Vorlauftemperatur ist bei Wärmepumpen die wichtigste Zahl – je niedriger, desto besser die Arbeitszahl. Der Kreis-Vorschlag teilt die Raumfläche so auf, dass kein Kreis die Rohr-Höchstlänge reißt (VA 15, 16 × 2); Randstreifen und Möbelzonen anschließend je Kreis abziehen. Herstellerauslegung bleibt maßgebend.")
             }
 
             Section("Innere Lasten") {

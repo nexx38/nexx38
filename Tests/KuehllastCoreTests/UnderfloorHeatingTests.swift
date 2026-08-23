@@ -469,4 +469,59 @@ final class UnderfloorHeatingTests: XCTestCase {
         XCTAssertEqual(l.heatTransferCoefficient,
                        1.0 / (1.0 / 7.4 + 0.02), accuracy: 0.0001)
     }
+
+    // MARK: - Kreis-Vorschlag
+
+    /// Von Hand nachgerechnet: VA15 (0,15 m) × PE-X 16×2 (100 m Höchstlänge,
+    /// 5 m Anbindeleitung) ⇒ 95 m nutzbar × 0,15 m = 14,25 m² je Kreis.
+    /// Wohnzimmer-Feldtest 54,31 m² ⇒ 54,31 / 14,25 = 3,81 → 4 Kreise.
+    func testSuggestedLoopCountMatchesHandCalculation() {
+        let n = UnderfloorHeating.suggestedLoopCount(areaSqm: 54.31, spacing: .va15,
+                                                      pipe: .pex16x2, connectionLengthM: 5)
+        XCTAssertEqual(n, 4)
+    }
+
+    /// Kleiner Raum passt in einen einzigen Kreis.
+    func testSuggestedLoopCountSmallRoomIsOne() {
+        let n = UnderfloorHeating.suggestedLoopCount(areaSqm: 7.93, spacing: .va15,
+                                                      pipe: .pex16x2, connectionLengthM: 5)
+        XCTAssertEqual(n, 1)
+    }
+
+    /// Genau an der Grenze (exakt 14,25 m²) darf noch EIN Kreis reichen –
+    /// kein Off-by-one durch Rundungsfehler.
+    func testSuggestedLoopCountExactlyAtLimitStaysOne() {
+        let n = UnderfloorHeating.suggestedLoopCount(areaSqm: 14.25, spacing: .va15,
+                                                      pipe: .pex16x2, connectionLengthM: 5)
+        XCTAssertEqual(n, 1)
+    }
+
+    /// Ein Quadratmeter über der Grenze muss bereits zwei Kreise verlangen.
+    func testSuggestedLoopCountJustOverLimitIsTwo() {
+        let n = UnderfloorHeating.suggestedLoopCount(areaSqm: 14.26, spacing: .va15,
+                                                      pipe: .pex16x2, connectionLengthM: 5)
+        XCTAssertEqual(n, 2)
+    }
+
+    /// Engerer Verlegeabstand (mehr Rohr je m²) erfordert mehr Kreise als
+    /// ein weiterer Abstand bei gleicher Fläche.
+    func testSuggestedLoopCountRisesWithTighterSpacing() {
+        let tight = UnderfloorHeating.suggestedLoopCount(areaSqm: 40, spacing: .va10, pipe: .pex16x2)
+        let wide  = UnderfloorHeating.suggestedLoopCount(areaSqm: 40, spacing: .va30, pipe: .pex16x2)
+        XCTAssertGreaterThanOrEqual(tight, wide)
+    }
+
+    /// Ein Rohr mit größerer Höchstlänge (20×2, 150 m) braucht bei gleicher
+    /// Fläche nie mehr Kreise als das kürzere 16×2 (100 m).
+    func testSuggestedLoopCountFallsWithLongerAllowedPipe() {
+        let short = UnderfloorHeating.suggestedLoopCount(areaSqm: 60, spacing: .va15, pipe: .pex16x2)
+        let long  = UnderfloorHeating.suggestedLoopCount(areaSqm: 60, spacing: .va15, pipe: .pex20x2)
+        XCTAssertLessThanOrEqual(long, short)
+    }
+
+    /// Randfall: Fläche 0 darf nicht durch 0 teilen oder negativ werden.
+    func testSuggestedLoopCountZeroAreaIsOne() {
+        let n = UnderfloorHeating.suggestedLoopCount(areaSqm: 0, spacing: .va15, pipe: .pex16x2)
+        XCTAssertEqual(n, 1)
+    }
 }

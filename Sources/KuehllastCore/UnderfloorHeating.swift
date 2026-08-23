@@ -320,6 +320,12 @@ public struct UnderfloorLoopResult: Sendable, Identifiable {
     /// hörbar, unter ~0,1 m/s droht Luftansammlung.
     public var velocityMPerS: Double
 
+    /// Einstellwert für den Durchflussmesser (Topmeter) am FBH-Verteiler.
+    /// Deren Skalen sind in l/min beschriftet (üblich 0–5 l/min) – das IST
+    /// der hydraulische Abgleich einer Fußbodenheizung: je Kreis diesen
+    /// Wert am Verteiler eindrosseln.
+    public var flowLPerMin: Double { flowKgPerH / 60.0 }
+
     public init(id: UUID, name: String, areaSqm: Double, pipeLengthM: Double,
                 lengthVerdict: LoopLengthVerdict, flowTemp: Double,
                 outputPerSqm: Double, outputW: Double,

@@ -332,8 +332,8 @@ struct BuildingView: View {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                 Spacer()
-                                Text(String(format: "%.0f m · %.0f kg/h · %.0f W",
-                                            loop.pipeLengthM, loop.flowKgPerH, loop.outputW))
+                                Text(String(format: "%.0f m · %.1f l/min · %.0f W",
+                                            loop.pipeLengthM, loop.flowLPerMin, loop.outputW))
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(loop.lengthVerdict == .zuLang ? .red : .secondary)
                             }

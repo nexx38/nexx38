@@ -140,6 +140,23 @@ final class VdZReportTests: XCTestCase {
                       "Druckverlust je Ventil verlangt die VdZ-Fachregel Kap. 8")
     }
 
+    /// Fußboden-Heizflächen bekommen ihren Abgleichwert am Verteiler:
+    /// Topmeter-Skala in l/min, unabhängig vom gewählten Ventilfabrikat.
+    func testFussbodenKreiseBekommenTopmeterEinstellwert() {
+        let report = VdZReportBuilder.build(rooms: beispielRaeume(),
+                                            settings: BuildingSettings())
+        let fussboden = report.surfaces.filter { $0.kind == .fussboden }
+        XCTAssertFalse(fussboden.isEmpty, "Beispielräume müssen einen FBH-Kreis enthalten")
+        XCTAssertTrue(fussboden.allSatisfy { $0.valveName == "Verteiler-Topmeter" })
+        XCTAssertTrue(fussboden.allSatisfy { $0.valveSetting?.contains("l/min") == true })
+        // Der Zahlenwert im Text muss zum Volumenstrom der Zeile passen
+        // (flowLPerH ÷ 60), nicht irgendein anderer Kreis sein.
+        for row in fussboden {
+            let expected = String(format: "%.1f l/min", row.flowLPerH / 60.0)
+            XCTAssertEqual(row.valveSetting, expected)
+        }
+    }
+
     // MARK: - Vollständigkeitsprüfung
 
     func testRaumOhneHeizflaecheWirdGemeldet() {

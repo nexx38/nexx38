@@ -271,7 +271,9 @@ public enum VdZReportBuilder {
                                              loop.name, loop.areaSqm, loop.pipeLengthM),
                         kind: .fussboden,
                         loadW: loop.outputW,
-                        flowLPerH: loop.flowKgPerH))
+                        flowLPerH: loop.flowKgPerH,
+                        valveName: "Verteiler-Topmeter",
+                        valveSetting: String(format: "%.1f l/min", loop.flowLPerMin)))
                     underfloorLoad += loop.outputW
                     underfloorFlow += loop.flowKgPerH
                     underfloorCount += 1

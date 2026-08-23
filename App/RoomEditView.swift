@@ -395,6 +395,21 @@ struct RoomEditView: View {
                         }
                         .listRowBackground(Color.red.opacity(0.12))
                     }
+                    // Hydraulischer Abgleich: Einstellwert je Kreis am
+                    // Verteiler-Durchflussmesser (Topmeter, Skala in l/min).
+                    ForEach(check.loops) { loop in
+                        HStack {
+                            Image(systemName: "dial.medium")
+                                .foregroundStyle(.secondary)
+                                .font(.caption)
+                            Text("\(loop.name) – Topmeter")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(String(format: "%.1f l/min", loop.flowLPerMin))
+                                .font(.caption.monospacedDigit().weight(.medium))
+                        }
+                    }
                     ForEach(check.loops) { loop in
                         if let warning = loop.warning {
                             HStack(alignment: .top, spacing: 8) {

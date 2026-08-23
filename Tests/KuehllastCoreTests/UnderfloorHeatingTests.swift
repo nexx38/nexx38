@@ -243,6 +243,9 @@ final class UnderfloorHeatingTests: XCTestCase {
         XCTAssertEqual(r.outputW, 1648.08, accuracy: 0.1)
         XCTAssertEqual(r.flowKgPerH, 202.48, accuracy: 0.05)
         XCTAssertEqual(r.velocityMPerS, 0.497, accuracy: 0.002)
+        // Topmeter-Einstellwert = kg/h ÷ 60 (Wasser: 1 kg ≈ 1 l):
+        // 202,48 / 60 = 3,37 l/min – liegt auf der üblichen 0–5-l/min-Skala.
+        XCTAssertEqual(r.flowLPerMin, 3.375, accuracy: 0.005)
     }
 
     // MARK: - Oberflächentemperatur

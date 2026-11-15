@@ -1,0 +1,75 @@
+{
+  "_kommentar": "Zentrale Kalkulationswerte fuer das Angebots-Team. Werte mit verifiziert=false bitte einmalig mit den Werten aus den alten Agenten / dem SHK Generator abgleichen und auf true setzen.",
+  "stand_datum": "2026-11-15",
+
+  "stundensaetze_netto": {
+    "_verifiziert": false,
+    "_hinweis": "Platzhalter - Original-Saetze aus preis-agent lagen nicht vor",
+    "meister": 78.0,
+    "geselle": 65.0,
+    "helfer": 48.0,
+    "azubi": 32.0
+  },
+  "interne_lohnkosten_stunde": {
+    "_verifiziert": false,
+    "_hinweis": "Nur fuer Margenberechnung (Vollkosten je Stunde)",
+    "meister": 52.0,
+    "geselle": 44.0,
+    "helfer": 33.0,
+    "azubi": 18.0
+  },
+
+  "materialaufschlag_prozent": 20,
+  "mwst_prozent": 19,
+
+  "lieferanten_prioritaet": ["Gottschall", "Heinrich Schmidt", "Richter+Frenzel"],
+  "lieferanten_regel": "Artikel beim ersten Lieferanten der Liste nehmen, der ihn mit gueltigem Preis fuehrt. Nur abweichen, wenn ein nachrangiger Lieferant mehr als 10 % guenstiger ist UND der Artikel identisch ist - dann begruenden.",
+
+  "preis_max_alter_tage": 90,
+  "foerder_stand_max_alter_monate": 3,
+
+  "marge_ziel_prozent": { "Heizung": 22, "Sanitaer": 22, "Elektro": 12, "Fremdleistung": 8, "default": 18 },
+  "_marge_regel": "gruen >= Ziel je Gewerk, gelb < Ziel, rot < marge_rot_unter_prozent",
+  "marge_rot_unter_prozent": 8,
+
+  "angebot_gueltigkeit_tage": 30,
+  "angebotsstatus_beim_speichern": "Entwurf",
+  "verbotene_status": ["versendet", "Versendet", "angenommen", "Angenommen", "Abgerechnet"],
+
+  "fremdleistung_aufschlag_prozent": 10,
+
+  "_pflichtposten_hinweis": "Name -> Suchbegriffe (klein, Teilstring in Kurz-/Langtext). Fehlt ein Posten, meldet der Qualitaets-Check rot.",
+  "pflichtposten_je_massnahme": {
+    "waermeerzeuger_tausch": {
+      "Demontage Altgeraet": ["demontage"],
+      "Entsorgung": ["entsorg"],
+      "Inbetriebnahme": ["inbetriebnahme"],
+      "Hydraulischer Abgleich": ["abgleich"],
+      "Heizlastberechnung": ["heizlast"],
+      "Kleinmaterial": ["kleinmaterial", "befestigungsmaterial"],
+      "Einweisung": ["einweisung"],
+      "Spuelen/Befuellen": ["spuel", "spül", "befuell", "befüll"]
+    },
+    "waermepumpe": {
+      "Elektroanschluss": ["elektro"],
+      "Fundament/Konsole": ["fundament", "konsole", "sockel"],
+      "Kondensatableitung": ["kondensat"],
+      "Wanddurchfuehrung": ["durchfuehrung", "durchführung", "kernbohrung"],
+      "Schallnachweis": ["schall"],
+      "Warmwasserbereitung": ["warmwasser", "trinkwasserspeicher", "ww-speicher"]
+    },
+    "bad": {
+      "Demontage": ["demontage", "rueckbau", "rückbau"],
+      "Entsorgung": ["entsorg"],
+      "Abdichtung": ["abdicht"],
+      "Kleinmaterial": ["kleinmaterial"],
+      "Druckpruefung": ["druckprüf", "druckpruef", "dichtheit"]
+    }
+  },
+
+  "vergleich_gasbrennwert_ersatz_brutto": {
+    "_verifiziert": false,
+    "_hinweis": "Was ein reiner Gas-Brennwert-Tausch kosten wuerde - Basis fuer Mehrkosten-Amortisation",
+    "wert": 11500
+  }
+}

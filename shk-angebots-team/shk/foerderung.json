@@ -1,0 +1,90 @@
+{
+  "_kommentar": "Foerdersaetze NUR hier pflegen. foerder-agent und shk_kalk.py lesen diese Datei. Bei jeder Aenderung stand_datum und quelle aktualisieren. Aelter als 3 Monate -> Warnhinweis.",
+  "stand_datum": "2026-11-15",
+  "offiziell_verifiziert": false,
+  "quelle": "Sekundaerquellen (Ratgeber/Rechner, Okt./Nov. 2026). Vor Nutzung mit kfw.de Merkblatt 458 abgleichen und offiziell_verifiziert auf true setzen.",
+
+  "programme": [
+    {
+      "id": "KFW_458",
+      "name": "KfW 458 - Heizungsfoerderung fuer Privatpersonen (BEG EM, Wohngebaeude)",
+      "traeger": "KfW",
+      "art": "Zuschuss",
+      "massnahmen": ["waermepumpe", "biomasse", "solarthermie", "waermenetzanschluss", "brennstoffzelle"],
+      "antragsteller": ["selbstnutzer", "vermieter", "weg"],
+      "voraussetzung": [
+        "Antrag VOR Vorhabenbeginn, Liefer-/Leistungsvertrag mit aufschiebender oder aufloesender Bedingung der Foerderzusage",
+        "Hydraulischer Abgleich (Verfahren B) inkl. Heizlastberechnung",
+        "Waermepumpe: JAZ-Nachweis/Mindesteffizienz lt. Merkblatt, Geraet auf Liste foerderfaehiger Waermepumpen",
+        "Fachunternehmererklaerung / Bestaetigung zum Antrag (BzA)"
+      ],
+      "foerderfaehige_kosten_max": { "erste_wohneinheit": 30000, "_hinweis_quellen": "Quellen nennen teils 28.000 EUR - unbestaetigt, konservativ wird der kleinere Wert genutzt", "konservativ": 28000 },
+      "saetze_prozent": {
+        "grundfoerderung": { "wert": 30, "nur_selbstnutzer": false },
+        "klimageschwindigkeitsbonus": {
+          "wert": 16,
+          "nur_selbstnutzer": true,
+          "bedingung": "Austausch funktionstuechtiger Oel-, Kohle-, Gasetagen- oder Nachtspeicherheizung bzw. Gasheizung >= 20 Jahre (Inbetriebnahme)",
+          "staffel_nach_antragsdatum": [
+            { "bis": "2027-01-31", "wert": 16 },
+            { "bis": "2027-07-31", "wert": 12 },
+            { "bis": "2028-01-31", "wert": 8 },
+            { "bis": "9999-12-31", "wert": 4 }
+          ]
+        },
+        "einkommensbonus": {
+          "nur_selbstnutzer": true,
+          "staffel_zve": [
+            { "bis_zve": 30000, "wert": 40 },
+            { "bis_zve": 40000, "wert": 30 },
+            { "bis_zve": 50000, "wert": 10 }
+          ]
+        },
+        "effizienzbonus": {
+          "wert": 5,
+          "unbestaetigt": true,
+          "bedingung": "Waermepumpe mit natuerlichem Kaeltemittel (z. B. R290) oder Wasser/Erdreich/Abwasser als Waermequelle"
+        }
+      },
+      "deckel_prozent": { "standard": 70, "niedrigeinkommen": 80 }
+    },
+    {
+      "id": "KFW_358_359",
+      "name": "KfW Ergaenzungskredit 358/359 (zinsguenstiger Kredit zur Heizungsfoerderung)",
+      "traeger": "KfW",
+      "art": "Kredit",
+      "massnahmen": ["waermepumpe", "biomasse", "solarthermie", "waermenetzanschluss"],
+      "hinweis": "Zinsvergünstigung abhaengig vom Einkommen; nur in Kombination mit Zuschusszusage. Konditionen tagesaktuell bei KfW."
+    },
+    {
+      "id": "BAFA_EM_UMFELD",
+      "name": "BAFA BEG EM - Einzelmassnahmen an der Anlagentechnik (Optimierung, Heizungsoptimierung)",
+      "traeger": "BAFA",
+      "art": "Zuschuss",
+      "massnahmen": ["heizungsoptimierung", "hydraulischer_abgleich_einzeln"],
+      "saetze_prozent": { "grundfoerderung": { "wert": 15 }, "isfp_bonus": { "wert": 5 } },
+      "hinweis": "Nur relevant, wenn KEIN Waermeerzeugertausch stattfindet. Werte unbestaetigt."
+    }
+  ],
+
+  "energiepreise": {
+    "_stand_datum": "2026-11-15",
+    "_verifiziert": false,
+    "_hinweis": "Annahmen fuer die Wirtschaftlichkeitsrechnung, pro Angebot mit realem Kundentarif ueberschreiben",
+    "gas_ct_kwh": 11.5,
+    "gas_grundpreis_eur_jahr": 180,
+    "strom_wp_tarif_ct_kwh": 27.0,
+    "strom_wp_grundpreis_eur_jahr": 120,
+    "_co2": "CO2-Preis ist im Gas-Arbeitspreis enthalten; Steigerung ueber preissteigerung_gas abgebildet",
+    "preissteigerung_gas_prozent_pa": 4.0,
+    "preissteigerung_strom_prozent_pa": 2.0,
+    "wartung_gas_eur_jahr": 220,
+    "wartung_wp_eur_jahr": 180,
+    "schornsteinfeger_gas_eur_jahr": 90,
+    "kesselwirkungsgrad_alt": 0.85,
+    "co2_kg_kwh_gas": 0.201,
+    "co2_kg_kwh_strom": 0.36,
+    "spez_endenergie_gas_kwh_m2a_fallback": { "vor_1979": 190, "1979_1994": 150, "1995_2001": 120, "ab_2002": 95 },
+    "betrachtungszeitraum_jahre": 20
+  }
+}

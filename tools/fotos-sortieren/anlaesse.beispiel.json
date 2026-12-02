@@ -1,0 +1,11 @@
+{
+  "zeitraeume": [
+    {"name": "Urlaub Italien", "von": "2023-07-12", "bis": "2023-07-26"},
+    {"name": "Hochzeit Tom & Lisa", "von": "2024-06-08", "bis": "2024-06-08"}
+  ],
+  "jaehrlich": [
+    {"name": "Geburtstag Anna", "datum": "03-14"},
+    {"name": "Geburtstag Ben", "datum": "09-02"}
+  ],
+  "standard_feiertage": true
+}
